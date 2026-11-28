@@ -13,12 +13,12 @@ const MAP_SOURCES = {
   },
   satellite: {
     url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', nativeZoom: 14,
-    credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless by EOX IT Services GmbH</a> · Contains modified Copernicus Sentinel data 2016',
+    credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016 & 2017)',
   },
 };
 
 const REGIONAL_BOUNDS = [[31.212, 34.698], [31.270, 34.765]];
-const REGIONAL_CREDIT = '<a href="https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_36RXV_20261122_0_L2A" target="_blank" rel="noopener">Copernicus Sentinel-2 · 22.11.2026</a>';
+const REGIONAL_CREDIT = '<a href="https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_36RXV_20261122_0_L2A" target="_blank" rel="noopener">Contains modified Copernicus Sentinel data 2026</a>';
 function mountBackground(L, map, key, notify, images, creditChanged) {
   const source = MAP_SOURCES[key];
   const layer = L.tileLayer(source.url, {

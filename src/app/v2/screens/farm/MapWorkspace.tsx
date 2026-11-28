@@ -43,6 +43,11 @@ type Props = {
   notice?: ReactNode;
   renderMap: (ui: MapUI) => ReactNode;
 };
+const baseNames: Record<Base, string> = {
+  osm: 'מפת דרכים',
+  aerial: 'תצלום אוויר',
+  satellite: 'לוויין',
+};
 const layerNames: Record<Layer, [string, string]> = {
   places: ['מקומות בחווה', 'מקום בחווה'],
   walk: ['שבילי הליכה', 'שביל הליכה'],
@@ -478,6 +483,20 @@ export function MapWorkspace(p: Props) {
   const panel =
     selection === 'layers' ? (
       <MapPanel title="שכבות המפה" onClose={close}>
+        <div className="fm-base" role="radiogroup" aria-label="רקע המפה">
+          <small>רקע המפה</small>
+          {(['osm', 'aerial', 'satellite'] as Base[]).map((b) => (
+            <label className="fm-layer" key={b}>
+              {baseNames[b]}
+              <input
+                type="radio"
+                name="fm-base"
+                checked={base === b}
+                onChange={() => chooseBase(b)}
+              />
+            </label>
+          ))}
+        </div>
         {layerKeys
           .filter((k) => k !== 'current' || p.editing)
           .map((k) => (
@@ -535,19 +554,6 @@ export function MapWorkspace(p: Props) {
               </div>
             </div>
             <div className="fm-actions">
-              <label className="fm-background">
-                <select aria-label="רקע למפה" value={base} onChange={e=>chooseBase(e.target.value as Base)}>
-                  <option value="osm">מפת דרכים</option>
-                  <option value="aerial">תצלום אוויר</option>
-                  <option value="satellite">לוויין</option>
-                </select>
-              </label>
-              {p.onToggleEdit && (
-                <button className="fm-btn fm-primary" onClick={() => run(p.onToggleEdit)}>
-                  <Icon name={p.editing ? 'check' : 'edit'} size={18} />
-                  {p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכת המפה'}
-                </button>
-              )}
               <button className="fm-back" aria-label="חזרה לחווה" onClick={() => go('/farm')}>
                 <span>חזרה לחווה</span>
                 <Icon name="back" size={19} />
@@ -614,6 +620,17 @@ export function MapWorkspace(p: Props) {
               >
                 <Glyph kind="layers" />
               </button>
+              {p.onToggleEdit && (
+                <button
+                  className={'fm-icon' + (p.editing ? ' fm-icon-active' : '')}
+                  title={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכת המפה'}
+                  aria-label={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכת המפה'}
+                  aria-pressed={!!p.editing}
+                  onClick={() => run(p.onToggleEdit)}
+                >
+                  <Icon name={p.editing ? 'check' : 'edit'} size={19} />
+                </button>
+              )}
             </div>
             {p.editing && !panel && p.onOpenTools && (
               <button className="fm-btn fm-tools" onClick={() => run(p.onOpenTools)}>

@@ -218,6 +218,7 @@ export function SurveyMap(props: Props) {
   const base = props.base || 'aerial';
   const [tiles, setTiles] = useState<TileState>('loading');
   const [credit, setCredit] = useState(MAP_SOURCES[base].credit);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const isDemo = useDemo().on;
   const [scale, setScale] = useState({ width: 0, label: '' });
@@ -533,12 +534,27 @@ export function SurveyMap(props: Props) {
       <div className="survey-map-credit">
         <span className="farm-source-credit">
           {isDemo && <span>נתוני חווה לדוגמה · </span>}
-          <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          {base === 'satellite' ? (
+            <span dir="auto">
+              לוויין: EOxCloudless (EOX){' '}
+              <button type="button" className="farm-sources-toggle" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((v) => !v)}>
+                מקורות
+              </button>
+            </span>
+          ) : (
+            <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          )}
         </span>
         <span className="survey-distance" style={{ width: scale.width }} aria-label={'קנה מידה ' + scale.label}>
           {scale.label}
         </span>
       </div>
+      {sourcesOpen && base === 'satellite' && (
+        <div className="farm-sources-pop" role="dialog" aria-label="מקורות תצלום הלוויין">
+          <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          <button type="button" aria-label="סגירה" onClick={() => setSourcesOpen(false)}>×</button>
+        </div>
+      )}
     </div>
   );
 }
