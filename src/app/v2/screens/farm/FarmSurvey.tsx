@@ -201,6 +201,7 @@ function TeamFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             online={online}
             view={view}
             layers={ui.layers}
+            route={ui.route}
             homeView={homeView}
             following={following && hasFreshFix}
             onStopFollowing={() => setFollowing(false)}

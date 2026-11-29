@@ -738,3 +738,23 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-rail .fm-icon{border:1px solid var(--fm-line);box-shadow:0 2px 8px rgba(26,40,31,.22),0 1px 2px rgba(26,40,31,.18);background:var(--fm-paper)}
 .fm-rail .fm-locate{width:52px;min-width:52px;height:52px;min-height:52px;border-radius:50%}
 .fm-rail .fm-fit{width:42px;min-width:42px;height:42px;min-height:42px;border-radius:12px}
+.fm-directions{position:absolute;z-index:3;top:132px;inset-inline-end:12px;width:40px;height:40px;padding:0;display:grid;place-items:center;color:var(--fm-ink);background:var(--fm-paper);border:1px solid var(--fm-line);border-radius:10px;box-shadow:var(--fm-shadow);cursor:pointer}
+.fm-directions[aria-expanded='true']{background:var(--fm-soft)}
+@media(max-width:760px){.fm-with-panel .fm-rail{top:184px}.fm-with-dock.fm-with-panel .fm-rail{top:218px}}
+.fm-mode{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--fm-soft);border-radius:12px}
+.fm-mode label{position:relative;display:grid;place-items:center;height:40px;border-radius:9px;font-size:15px;font-weight:600;cursor:pointer}
+.fm-mode input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.fm-mode-on{background:var(--fm-paper);box-shadow:0 1px 3px rgba(26,40,31,.25);color:#214e3c}
+.fm-mode label:focus-within{outline:3px solid #3577a1;outline-offset:1px}
+.fm-field{display:grid;gap:4px;font-size:13px;color:var(--fm-sub)}
+.fm-field select{height:44px;font-size:16px;color:var(--fm-ink);background:var(--fm-paper);border:1px solid var(--fm-line);border-radius:10px;padding:0 10px}
+.fm-swap{justify-self:start;background:none;border:0;padding:6px 2px;font:inherit;font-size:14px;color:#214e3c;text-decoration:underline;cursor:pointer;min-height:36px}
+.fm-swap:disabled{opacity:.4;cursor:default}
+.fm-route-result{display:grid;gap:6px;padding:12px;border:1px solid var(--fm-line);border-radius:12px}
+.fm-route-result b{font-size:22px}
+.fm-route-result small{color:var(--fm-sub);font-size:13px}
+.fm-route-none{margin:0;padding:12px;border:1px solid #c9a59b;background:#fbf0ec;border-radius:12px;font-size:14px}
+@media(max-width:760px){.fm-sheet:has(.fm-route){max-height:74%}}
+.fm-route{gap:8px}
+.fm-field select{height:42px}
+.fm-swap{min-height:30px;padding:2px}

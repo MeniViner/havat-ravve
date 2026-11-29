@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Place } from '../../../types';
 import { connectionCurrent, sections, type Point, type Trail } from '../../../survey/model';
 import { AppScreen } from '../../core';
 import { Icon } from '../../kit';
 import { PlaceGlyph, type DrawnTrail } from './SurveyMap';
+import { findRoute, type RouteMode } from '../../../survey/route';
 import type { Base } from '../../../survey/background';
 import './mapWorkspace.css';
 
@@ -18,6 +19,7 @@ type MapUI = {
   panelOpen: boolean;
   panelRef: RefObject<HTMLDivElement | null>;
   layers: Partial<Record<Layer, boolean>>;
+  route?: Point[];
 };
 type Props = {
   places: Place[];
@@ -55,13 +57,14 @@ const layerNames: Record<Layer, [string, string]> = {
   unknown: ['שבילים ללא התאמה מאושרת', 'התאמה טרם אושרה'],
   current: ['הסקר הנוכחי', 'הסקר הנוכחי'],
 };
-function Glyph({ kind, size = 22 }: { kind: 'layers' | 'fit' | 'target' | 'trail' | 'map'; size?: number }) {
+function Glyph({ kind, size = 22 }: { kind: 'layers' | 'fit' | 'target' | 'trail' | 'map' | 'route'; size?: number }) {
   const paths = {
     layers: 'm3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
     fit: 'M8 4H4v4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4',
     target:
       'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M13.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z',
     trail: 'M5 19c0-6 13-2 13-8 0-4-10-1-10-5 M7 3l2 3-2 2',
+    route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6',
     map: 'm3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
   };
   return (
@@ -127,6 +130,74 @@ function trailLength(path: DrawnTrail) {
   return length >= 1000
     ? (length / 1000).toLocaleString('he-IL', { maximumFractionDigits: 1 }) + ' ק״מ'
     : Math.round(length) + ' מ׳';
+}
+
+const routeReasons = {
+  same: 'המוצא והיעד זהים.',
+  origin: 'למקום המוצא אין חיבור מאושר לשביל שמתאים לדרך הנסיעה שנבחרה.',
+  destination: 'ליעד אין חיבור מאושר לשביל שמתאים לדרך הנסיעה שנבחרה.',
+  disconnected: 'אין מסלול: השבילים המאושרים לא מחוברים בין שני המקומות. לא ממציאים דרך.',
+} as const;
+function RoutePanel(p: {
+  places: Place[];
+  from: string;
+  to: string;
+  mode: RouteMode;
+  result: ReturnType<typeof findRoute> | null;
+  shown: boolean;
+  onFrom: (v: string) => void;
+  onTo: (v: string) => void;
+  onMode: (v: RouteMode) => void;
+  onSwap: () => void;
+  onShow: () => void;
+  onClear: () => void;
+}) {
+  const list = p.places.filter((x) => !x.archived).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const length = (m: number) =>
+    m >= 1000 ? (m / 1000).toLocaleString('he-IL', { maximumFractionDigits: 1 }) + ' ק״מ' : Math.round(m / 5) * 5 + ' מ׳';
+  return (
+    <div className="fm-stack fm-route">
+      <div className="fm-mode" role="radiogroup" aria-label="דרך התנועה">
+        {(['walk', 'vehicle'] as RouteMode[]).map((m) => (
+          <label key={m} className={p.mode === m ? 'fm-mode-on' : ''}>
+            <input type="radio" name="fm-route-mode" aria-label={m === 'walk' ? 'הליכה' : 'רכב'} checked={p.mode === m} onChange={() => p.onMode(m)} />
+            {m === 'walk' ? 'הליכה' : 'רכב'}
+          </label>
+        ))}
+      </div>
+      <label className="fm-field">
+        <span>מוצא</span>
+        <select aria-label="מוצא" value={p.from} onChange={(e) => p.onFrom(e.target.value)}>
+          <option value="">בחירת מקום</option>
+          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
+      <button type="button" className="fm-swap" onClick={p.onSwap} disabled={!p.from && !p.to}>
+        החלפת מוצא ויעד
+      </button>
+      <label className="fm-field">
+        <span>יעד</span>
+        <select aria-label="יעד" value={p.to} onChange={(e) => p.onTo(e.target.value)}>
+          <option value="">בחירת מקום</option>
+          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
+      {p.result?.ok ? (
+        <div className="fm-route-result" role="status">
+          <b>{length(p.result.meters)}</b>
+          <small>
+            לאורך {p.result.trails.length ? p.result.trails.join(' ← ') : 'השבילים המאושרים'} · מרחק לאורך השביל, בלי הערכת זמן
+          </small>
+          <button type="button" className="fm-btn" onClick={p.onShow}>הצגה במפה</button>
+        </div>
+      ) : p.result ? (
+        <p className="fm-route-none" role="status">{routeReasons[p.result.reason]}</p>
+      ) : (
+        <p className="fm-muted">בוחרים מוצא ויעד. המסלול נבנה רק משבילים מאושרים ומחיבורים שנרשמו בשטח.</p>
+      )}
+      {(p.from || p.to || p.shown) && <button type="button" className="fm-swap" onClick={p.onClear}>ניקוי מסלול</button>}
+    </div>
+  );
 }
 
 function PlaceDetails({
@@ -419,7 +490,11 @@ function MapSearch({
 }
 
 export function MapWorkspace(p: Props) {
-  const [selection, setSelection] = useState<Selection | 'layers' | null>(null);
+  const [selection, setSelection] = useState<Selection | 'layers' | 'route' | null>(null);
+  const [routeFrom, setRouteFrom] = useState('');
+  const [routeTo, setRouteTo] = useState('');
+  const [routeMode, setRouteMode] = useState<RouteMode>('walk');
+  const [routeShown, setRouteShown] = useState(false);
   const [layers, setLayers] = useState<MapUI['layers']>({});
   const [base,setBase] = useState<Base>(() => {
     try {
@@ -441,11 +516,11 @@ export function MapWorkspace(p: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const place =
-    selection && selection !== 'layers' && selection.kind === 'place'
+    selection && selection !== 'layers' && selection !== 'route' && selection.kind === 'place'
       ? p.places.find((q) => q.id === selection.id)
       : undefined;
   const path =
-    selection && selection !== 'layers' && selection.kind === 'trail'
+    selection && selection !== 'layers' && selection !== 'route' && selection.kind === 'trail'
       ? p.trails.find((q) => q.trail.id === selection.id)
       : undefined;
   const close = () => {
@@ -480,8 +555,34 @@ export function MapWorkspace(p: Props) {
     act?.();
   };
   const layerKeys = Object.keys(layerNames) as Layer[];
+  const routeResult = useMemo(
+    () => (routeFrom && routeTo ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode) : null),
+    [p.places, p.trails, routeFrom, routeTo, routeMode]
+  );
+  const routePoints = routeShown && routeResult?.ok ? routeResult.points : undefined;
   const panel =
-    selection === 'layers' ? (
+    selection === 'route' ? (
+      <MapPanel title="מסלול בחווה" onClose={close}>
+        <RoutePanel
+          places={p.places}
+          from={routeFrom}
+          to={routeTo}
+          mode={routeMode}
+          result={routeResult}
+          shown={routeShown}
+          onFrom={(v) => { setRouteFrom(v); setRouteShown(false); }}
+          onTo={(v) => { setRouteTo(v); setRouteShown(false); }}
+          onMode={(v) => { setRouteMode(v); setRouteShown(false); }}
+          onSwap={() => { setRouteFrom(routeTo); setRouteTo(routeFrom); setRouteShown(false); }}
+          onShow={() => {
+            setRouteShown(true);
+            if (routeResult?.ok) p.onFocus(routeResult.points);
+            setSelection(null);
+          }}
+          onClear={() => { setRouteShown(false); setRouteFrom(''); setRouteTo(''); }}
+        />
+      </MapPanel>
+    ) : selection === 'layers' ? (
       <MapPanel title="שכבות המפה" onClose={close}>
         <div className="fm-base" role="radiogroup" aria-label="רקע המפה">
           {(['osm', 'aerial', 'satellite'] as Base[]).map((b) => (
@@ -579,6 +680,7 @@ export function MapWorkspace(p: Props) {
             panelOpen: !!panel,
             panelRef,
             layers,
+            route: routePoints,
             base,
           })}
         </div>
@@ -599,6 +701,21 @@ export function MapWorkspace(p: Props) {
                 }}
               >
                 <Glyph kind="layers" size={19} />
+              </button>
+              <button
+                className="fm-directions"
+                title="מסלול בחווה"
+                aria-label="מסלול בחווה"
+                aria-expanded={selection === 'route'}
+                onClick={(e) => {
+                  if (selection === 'route') close();
+                  else {
+                    returnFocus.current = e.currentTarget;
+                    setSelection('route');
+                  }
+                }}
+              >
+                <Glyph kind="route" size={19} />
               </button>
             <div className="fm-rail">
               {p.onLocate && (

@@ -32,6 +32,7 @@ type Props = {
   following?: boolean;
   onStopFollowing?: () => void;
   layers?: MapLayers;
+  route?: Point[];
   panelRef?: { current: HTMLElement | null };
   onPick: (p: Point) => void;
   onPlace: (id: string) => void;
@@ -280,6 +281,22 @@ export function SurveyMap(props: Props) {
       userMoved.current = false;
     };
   }, []);
+  useEffect(() => {
+    const m = map.current;
+    const route = props.route;
+    if (!m || !route || route.length < 2) return;
+    const group = L.layerGroup().addTo(m);
+    const line = route.map((p) => [p.lat, p.lng] as [number, number]);
+    L.polyline(line, { color: '#fff', weight: 10, opacity: 0.95, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    L.polyline(line, { color: '#1f5fbf', weight: 5.5, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    const end = (p: Point, fill: string) =>
+      L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1, interactive: false }).addTo(group);
+    end(route[0], '#fff').setStyle({ color: '#1f5fbf' });
+    end(route[route.length - 1], '#1f5fbf');
+    return () => {
+      group.remove();
+    };
+  }, [props.route]);
   useEffect(() => {
     const m = map.current;
     if (!m) return;
@@ -533,7 +550,6 @@ export function SurveyMap(props: Props) {
       )}
       <div className="survey-map-credit">
         <span className="farm-source-credit">
-          {isDemo && <span>נתוני חווה לדוגמה · </span>}
           {base === 'satellite' ? (
             <span dir="auto">
               {credit.includes('Sentinel data 2026')
