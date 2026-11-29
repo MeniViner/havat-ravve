@@ -5,15 +5,17 @@ import { connectionCurrent, sections, type Mode, type Point, type Trail, type Ve
 
 export type RouteMode = Extract<Mode, 'walk' | 'vehicle'>;
 export type RouteResult =
-  | { ok: true; points: Point[]; meters: number; trails: string[]; startGap?: number }
+  | { ok: true; points: Point[]; meters: number; trails: string[]; startGap?: number; access?: Point[] }
   | {
       ok: false;
-      reason: 'same' | 'origin' | 'destination' | 'disconnected' | 'weak' | 'offtrail';
+      reason: 'same' | 'origin' | 'destination' | 'disconnected' | 'weak' | 'offtrail' | 'stale' | 'vehicle';
       nearest?: number;
     };
-export type Here = { lat: number; lng: number; accuracy?: number | null };
-// "My location" joins the graph only when the fix is precise enough and sits within this many metres
-// of a confirmed trail point or place. Farther than that there is no confirmed way on, so no route.
+export type Here = { lat: number; lng: number; accuracy?: number | null; at?: number };
+export const STALE_MS = 15000;
+// "My location" is never part of the confirmed graph. A fresh, precise fix near a confirmed trail point
+// only picks where the confirmed route STARTS; the short gap to it is reported separately as unverified
+// (not counted in the route distance, no driving across it). Beyond SNAP_METERS there is no route.
 export const HERE = 'here';
 export const SNAP_METERS = 30;
 type Drawn = { trail: Trail; points: Vertex[] };
@@ -32,7 +34,8 @@ export function findRoute(
   fromId: string,
   toId: string,
   mode: RouteMode,
-  here?: Here | null
+  here?: Here | null,
+  now = Date.now()
 ): RouteResult {
   if (fromId === toId) return { ok: false, reason: 'same' };
   const docs = trails.map((t) => t.trail);
@@ -64,22 +67,24 @@ export function findRoute(
     }
   }
   let startGap: number | undefined;
+  let start = '';
   if (fromId === HERE) {
     if (!here) return { ok: false, reason: 'origin' };
-    if (here.accuracy != null && here.accuracy > SNAP_METERS) return { ok: false, reason: 'weak' };
-    at.set(HERE, here);
+    if (mode === 'vehicle') return { ok: false, reason: 'vehicle' };
+    if (!Number.isFinite(here.at) || now - here.at! > STALE_MS || here.at! > now + 2000) return { ok: false, reason: 'stale' };
+    if (here.accuracy == null || !(here.accuracy >= 0) || here.accuracy > SNAP_METERS) return { ok: false, reason: 'weak' };
     let near = '',
       low = Infinity;
     for (const [k, v] of at) {
-      if (k === HERE || !edges.get(k)?.length) continue;
+      if (!edges.get(k)?.length) continue;
       const d = distance(here, v);
       if (d < low) (low = d), (near = k);
     }
     if (!near || low > SNAP_METERS) return { ok: false, reason: 'offtrail', nearest: near ? low : undefined };
-    link(HERE, near);
     startGap = low;
+    start = near;
   }
-  const from = fromId === HERE ? HERE : 'p:' + fromId,
+  const from = fromId === HERE ? start : 'p:' + fromId,
     to = 'p:' + toId;
   if (!edges.get(from)?.length) return { ok: false, reason: 'origin' };
   if (!edges.get(to)?.length) return { ok: false, reason: 'destination' };
@@ -113,7 +118,7 @@ export function findRoute(
     const t = docs.find((x) => x.id === id);
     if (t) names.add(t.name);
   }
-  return { ok: true, points: chain.map((n) => at.get(n)!).map(({ lat, lng }) => ({ lat, lng })), meters: best.get(to)!, trails: [...names], startGap };
+  return { ok: true, points: chain.map((n) => at.get(n)!).map(({ lat, lng }) => ({ lat, lng })), meters: best.get(to)!, trails: [...names], startGap, access: startGap != null && here ? [{ lat: here.lat, lng: here.lng }, { lat: at.get(start)!.lat, lng: at.get(start)!.lng }] : undefined };
 }
 
 export function reachable(places: Place[], trails: Drawn[], mode: RouteMode) {

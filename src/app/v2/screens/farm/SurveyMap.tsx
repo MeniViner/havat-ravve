@@ -33,6 +33,7 @@ type Props = {
   onStopFollowing?: () => void;
   layers?: MapLayers;
   route?: Point[];
+  routeAccess?: Point[];
   panelRef?: { current: HTMLElement | null };
   onPick: (p: Point) => void;
   onPlace: (id: string) => void;
@@ -291,12 +292,15 @@ export function SurveyMap(props: Props) {
     L.polyline(line, { color: '#1f5fbf', weight: 5.5, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
     const end = (p: Point, fill: string) =>
       L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1, interactive: false }).addTo(group);
+    const gap = props.routeAccess;
+    if (gap && gap.length === 2)
+      L.polyline(gap.map((p) => [p.lat, p.lng] as [number, number]), { color: '#5b5b5b', weight: 3, dashArray: '2 7', interactive: false, lineCap: 'round' }).addTo(group);
     end(route[0], '#fff').setStyle({ color: '#1f5fbf' });
     end(route[route.length - 1], '#1f5fbf');
     return () => {
       group.remove();
     };
-  }, [props.route]);
+  }, [props.route, props.routeAccess]);
   useEffect(() => {
     const m = map.current;
     if (!m) return;

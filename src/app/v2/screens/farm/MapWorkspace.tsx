@@ -20,6 +20,7 @@ type MapUI = {
   panelRef: RefObject<HTMLDivElement | null>;
   layers: Partial<Record<Layer, boolean>>;
   route?: Point[];
+  routeAccess?: Point[];
 };
 type Props = {
   places: Place[];
@@ -137,6 +138,8 @@ const routeReasons = {
   same: 'המוצא והיעד זהים.',
   origin: 'למקום המוצא אין חיבור מאושר לשביל שמתאים לדרך הנסיעה שנבחרה.',
   destination: 'ליעד אין חיבור מאושר לשביל שמתאים לדרך הנסיעה שנבחרה.',
+  stale: 'המיקום מהמכשיר לא עדכני. מחכים לקליטה חדשה, ואז אפשר לנסות שוב.',
+  vehicle: 'לנסיעה אי אפשר להתחיל ממיקום GPS: אין בדיקה שהרכב יכול להגיע מהמיקום לשביל. בוחרים מקום כמוצא.',
   weak: 'דיוק המיקום נמוך מדי כדי להניח אותך על שביל מאושר. אפשר לנסות בשטח פתוח או לבחור מקום כמוצא.',
   offtrail: 'המיקום שלך לא על שביל מאושר, ואין לנו חיבור מאושר ממנו לשבילים. לא ממציאים דרך.',
   disconnected: 'אין מסלול: השבילים המאושרים לא מחוברים בין שני המקומות. לא ממציאים דרך.',
@@ -198,9 +201,13 @@ function RoutePanel(p: {
         <div className="fm-route-result" role="status">
           <b>{length(p.result.meters)}</b>
           <small>
-            {p.result.startGap != null && p.result.startGap > 1 ? 'כולל ' + Math.round(p.result.startGap) + ' מ׳ מהמיקום שלך אל השביל (עד ' + SNAP_METERS + ' מ׳, לפי דיוק המיקום). ' : ''}
             לאורך {p.result.trails.length ? p.result.trails.join(' ← ') : 'השבילים המאושרים'} · מרחק לאורך השביל, בלי הערכת זמן
           </small>
+          {p.result.startGap != null && (
+            <small className="fm-route-gap">
+              המסלול המאושר מתחיל בנקודה על השביל, במרחק כ־{Math.max(1, Math.round(p.result.startGap))} מ׳ ממיקומך. הקטע הזה (קו מקווקו) לא נבדק ולא נכלל במרחק: צריך להגיע אליו בעצמך.
+            </small>
+          )}
           <button type="button" className="fm-btn" onClick={p.onShow}>הצגה במפה</button>
         </div>
       ) : p.result ? (
@@ -517,6 +524,13 @@ export function MapWorkspace(p: Props) {
   const [routeTo, setRouteTo] = useState('');
   const [routeMode, setRouteMode] = useState<RouteMode>('walk');
   const [routeShown, setRouteShown] = useState(false);
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    setTick(Date.now());
+    if (selection !== 'route' && !routeShown) return;
+    const id = window.setInterval(() => setTick(Date.now()), 3000);
+    return () => window.clearInterval(id);
+  }, [selection, routeShown, p.here]);
   const [layers, setLayers] = useState<MapUI['layers']>({});
   const [base,setBase] = useState<Base>(() => {
     try {
@@ -578,8 +592,8 @@ export function MapWorkspace(p: Props) {
   };
   const layerKeys = Object.keys(layerNames) as Layer[];
   const routeResult = useMemo(
-    () => (routeFrom && routeTo && !(routeFrom === HERE && !p.here) ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode, p.here) : null),
-    [p.places, p.trails, routeFrom, routeTo, routeMode, p.here]
+    () => (routeFrom && routeTo && !(routeFrom === HERE && !p.here) ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode, p.here, tick) : null),
+    [p.places, p.trails, routeFrom, routeTo, routeMode, p.here, tick]
   );
   const routePoints = routeShown && routeResult?.ok ? routeResult.points : undefined;
   const panel =
@@ -711,6 +725,7 @@ export function MapWorkspace(p: Props) {
             panelRef,
             layers,
             route: routePoints,
+            routeAccess: routeShown && routeResult?.ok ? routeResult.access : undefined,
             base,
           })}
         </div>

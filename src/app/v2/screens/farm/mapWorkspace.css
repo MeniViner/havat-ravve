@@ -753,8 +753,11 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-route-result{display:grid;gap:6px;padding:12px;border:1px solid var(--fm-line);border-radius:12px}
 .fm-route-result b{font-size:22px}
 .fm-route-result small{color:var(--fm-sub);font-size:13px}
-.fm-route-none{margin:0;padding:12px;border:1px solid #c9a59b;background:#fbf0ec;border-radius:12px;font-size:14px}
+.fm-route-none{display:flex;flex-direction:column;align-items:stretch;gap:10px;margin:0;padding:12px;border:1px solid #c9a59b;background:#fbf0ec;border-radius:12px;font-size:14px}
 @media(max-width:760px){.fm-sheet:has(.fm-route){max-height:74%}}
 .fm-route{gap:8px}
 .fm-field select{height:42px}
 .fm-swap{min-height:30px;padding:2px}
+
+.fm-route-none .fm-btn{align-self:flex-start}
+.fm-route-gap{border-top:1px dashed #b9b9b9;padding-top:8px}

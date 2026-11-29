@@ -50,15 +50,25 @@ r = findRoute(places, [t1, t4], 'A', 'C', 'walk');
 assert.ok(r.ok, 'trail join');
 assert.deepEqual([...reachable(places, trails, 'vehicle')].sort(), ['A', 'B']);
 console.log('PASS route tests');
-// my-location origin: joins only within snap distance of a confirmed trail point, with a precise fix
-r = findRoute(places, trails, 'here', 'C', 'walk', { lat: 31.0005 + 0.00008, lng: 34.0, accuracy: 8 });
-assert.ok(r.ok); assert.ok(r.startGap < 12 && r.meters > 150);
-r = findRoute(places, trails, 'here', 'C', 'walk', { lat: 31.0005, lng: 34.0006, accuracy: 8 });
+// my-location origin: never part of the confirmed graph. A fresh precise fix near a confirmed trail point
+// only picks where the confirmed route starts; the gap is reported separately and not counted.
+const NOW = 1_000_000;
+const here = (lat, lng, extra = {}) => ({ lat, lng, accuracy: 8, at: NOW - 2000, ...extra });
+r = findRoute(places, trails, 'here', 'C', 'walk', here(31.0005 + 0.00008, 34.0), NOW);
+assert.ok(r.ok); assert.ok(r.startGap > 5 && r.startGap < 12);
+assert.ok(r.meters > 150 && r.meters < 185, 'distance counts confirmed trail only, not the gap');
+assert.equal(r.access.length, 2); assert.deepEqual(r.points[0], r.access[1]);
+// near but unconnected: 47 m from the trail -> no route, no connector
+r = findRoute(places, trails, 'here', 'C', 'walk', here(31.0005, 34.0006), NOW);
 assert.equal(r.ok, false); assert.equal(r.reason, 'offtrail'); assert.ok(r.nearest > 30);
-r = findRoute(places, trails, 'here', 'C', 'walk', { lat: 31.0005, lng: 34.0, accuracy: 80 });
-assert.deepEqual(r, { ok: false, reason: 'weak' });
-r = findRoute(places, trails, 'here', 'C', 'walk', null);
-assert.equal(r.ok, false);
-r = findRoute(places, trails, 'here', 'C', 'vehicle', { lat: 31.0005, lng: 34.0, accuracy: 8 });
-assert.equal(r.ok, false); // C unreachable by vehicle
+// weak, missing accuracy
+assert.deepEqual(findRoute(places, trails, 'here', 'C', 'walk', here(31.0005, 34.0, { accuracy: 80 }), NOW), { ok: false, reason: 'weak' });
+assert.deepEqual(findRoute(places, trails, 'here', 'C', 'walk', here(31.0005, 34.0, { accuracy: null }), NOW), { ok: false, reason: 'weak' });
+// stale / missing / future timestamps are rejected even when precise and on the trail
+assert.deepEqual(findRoute(places, trails, 'here', 'C', 'walk', here(31.0005, 34.0, { at: NOW - 60000 }), NOW), { ok: false, reason: 'stale' });
+assert.deepEqual(findRoute(places, trails, 'here', 'C', 'walk', here(31.0005, 34.0, { at: undefined }), NOW), { ok: false, reason: 'stale' });
+assert.deepEqual(findRoute(places, trails, 'here', 'C', 'walk', here(31.0005, 34.0, { at: NOW + 30000 }), NOW), { ok: false, reason: 'stale' });
+// vehicle never starts from a GPS position (no driving across an unverified gap), even on a vehicle trail
+assert.deepEqual(findRoute(places, trails, 'here', 'B', 'vehicle', here(31.0005, 34.0), NOW), { ok: false, reason: 'vehicle' });
+assert.equal(findRoute(places, trails, 'here', 'C', 'walk', null, NOW).ok, false);
 console.log('PASS my-location route');
