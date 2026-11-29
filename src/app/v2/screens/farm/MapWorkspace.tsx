@@ -4,6 +4,7 @@ import { connectionCurrent, sections, type Point, type Trail } from '../../../su
 import { AppScreen } from '../../core';
 import { Icon } from '../../kit';
 import { PlaceGlyph, type DrawnTrail } from './SurveyMap';
+import { startCompass } from '../../../survey/compass';
 import { findRoute, HERE, SNAP_METERS, type Here, type RouteMode } from '../../../survey/route';
 import type { Base } from '../../../survey/background';
 import './mapWorkspace.css';
@@ -21,6 +22,9 @@ type MapUI = {
   layers: Partial<Record<Layer, boolean>>;
   route?: Point[];
   routeAccess?: Point[];
+  heading?: number | null;
+  northToken?: number;
+  onBearing?: (deg: number) => void;
 };
 type Props = {
   places: Place[];
@@ -524,6 +528,41 @@ export function MapWorkspace(p: Props) {
   const [routeTo, setRouteTo] = useState('');
   const [routeMode, setRouteMode] = useState<RouteMode>('walk');
   const [routeShown, setRouteShown] = useState(false);
+  const [bearing, setBearing] = useState(0);
+  const [heading, setHeading] = useState<number | null>(null);
+  const [compass, setCompass] = useState(false);
+  const [northToken, setNorthToken] = useState(0);
+  const [compassNote, setCompassNote] = useState('');
+  const [locateStep, setLocateStep] = useState(0);
+  const stopCompass = useRef<(() => void) | null>(null);
+  const endCompass = () => {
+    stopCompass.current?.();
+    stopCompass.current = null;
+    setCompass(false);
+    setHeading(null);
+  };
+  useEffect(() => () => stopCompass.current?.(), []);
+  useEffect(() => {
+    if (!p.here && compass) { endCompass(); setCompassNote('אין מיקום עדכני, מצב המצפן נעצר.'); }
+  }, [p.here, compass]);
+  const locateClick = async () => {
+    dismissHint();
+    setCompassNote('');
+    if (compass) { endCompass(); setLocateStep(1); return; }
+    if (locateStep === 1 && p.here) {
+      const started = await startCompass((deg) => setHeading(deg));
+      if (!started.ok) {
+        setCompassNote(started.reason === 'denied' ? 'לא אושרה גישה לחיישן הכיוון. אפשר לאשר בהגדרות המכשיר.' : 'במכשיר הזה אין חיישן כיוון זמין, אפשר לסובב את המפה בשתי אצבעות.');
+        return;
+      }
+      stopCompass.current = started.stop;
+      setCompass(true);
+      setSelection(null);
+      return;
+    }
+    setLocateStep(1);
+    run(p.onLocate);
+  };
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     setTick(Date.now());
@@ -726,6 +765,9 @@ export function MapWorkspace(p: Props) {
             layers,
             route: routePoints,
             routeAccess: routeShown && routeResult?.ok ? routeResult.access : undefined,
+            heading: compass ? heading : null,
+            northToken,
+            onBearing: setBearing,
             base,
           })}
         </div>
@@ -762,13 +804,28 @@ export function MapWorkspace(p: Props) {
               >
                 <Glyph kind="route" size={19} />
               </button>
+            {Math.abs(((bearing + 180) % 360) - 180) > 0.5 && (
+              <button
+                className="fm-north"
+                title="צפון למעלה"
+                aria-label="החזרת המפה לצפון"
+                onClick={() => { endCompass(); setNorthToken((n) => n + 1); }}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style={{ transform: 'rotate(' + bearing + 'deg)' }}>
+                  <path d="M12 2l4 10h-8z" fill="#c0392b" />
+                  <path d="M12 22l-4-10h8z" fill="#8a8f89" />
+                </svg>
+              </button>
+            )}
+            {compassNote && <p className="fm-compass-note" role="status">{compassNote}</p>}
             <div className="fm-rail">
               {p.onLocate && (
                 <button
                   className="fm-icon fm-locate"
                   title="המיקום שלי"
                   aria-label="המיקום שלי"
-                  onClick={() => {dismissHint(); run(p.onLocate);}}
+                  aria-pressed={compass}
+                  onClick={() => void locateClick()}
                 >
                   <Glyph kind="target" />
                 </button>
@@ -777,7 +834,7 @@ export function MapWorkspace(p: Props) {
                 className="fm-icon fm-fit"
                 title="מבט על החווה"
                 aria-label="מבט על החווה"
-                onClick={() => run(p.onHome)}
+                onClick={() => { endCompass(); setLocateStep(0); run(p.onHome); }}
               >
                 <Glyph kind="fit" />
               </button>

@@ -1526,6 +1526,9 @@ export function OwnerFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             layers={ui.layers}
             route={ui.route}
             routeAccess={ui.routeAccess}
+            heading={ui.heading}
+            northToken={ui.northToken}
+            onBearing={ui.onBearing}
             following={following}
             onStopFollowing={() => setFollowing(false)}
             sketch={page === 'sketch' && movingSketch === null}

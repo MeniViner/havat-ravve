@@ -204,6 +204,9 @@ function TeamFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             layers={ui.layers}
             route={ui.route}
             routeAccess={ui.routeAccess}
+            heading={ui.heading}
+            northToken={ui.northToken}
+            onBearing={ui.onBearing}
             homeView={homeView}
             following={following && hasFreshFix}
             onStopFollowing={() => setFollowing(false)}

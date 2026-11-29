@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as L from 'leaflet';
+import '@tomickigrzegorz/leaflet-rotate';
 import type { Place, PlaceIcon } from '../../../types';
 import { coordinate, quality, sections, type Fix, type Point, type Trail, type Vertex } from '../../../survey/model';
 import { MAP_SOURCES, mountBackground, arrangeMapLabels, type Base, type TileState } from '../../../survey/background';
 import { useDemo } from '../../../demo/store';
 import './survey-map-canvas.css';
+
+// leaflet-rotate 0.3.0 reads its `map` argument in Renderer.onAdd, but Leaflet 1.9.4's Canvas/SVG renderers
+// call Renderer.onAdd without one, which crashes. Give it the layer's map.
+const rendererOnAdd = L.Renderer.prototype.onAdd as (this: L.Renderer, map?: L.Map) => void;
+L.Renderer.prototype.onAdd = function (this: L.Renderer & { _map: L.Map }, map?: L.Map) {
+  return rendererOnAdd.call(this, map || this._map);
+} as typeof L.Renderer.prototype.onAdd;
 
 export type DrawnTrail = { trail: Trail; points: Vertex[] };
 export type MapCamera = Point & { zoom: number };
@@ -34,6 +42,9 @@ type Props = {
   layers?: MapLayers;
   route?: Point[];
   routeAccess?: Point[];
+  heading?: number | null;
+  northToken?: number;
+  onBearing?: (deg: number) => void;
   panelRef?: { current: HTMLElement | null };
   onPick: (p: Point) => void;
   onPlace: (id: string) => void;
@@ -226,6 +237,12 @@ export function SurveyMap(props: Props) {
   const [scale, setScale] = useState({ width: 0, label: '' });
   useEffect(() => {
     const m = L.map(el.current!, {
+      rotate: true,
+      touchRotate: true,
+      dragRotate: false,
+      shiftKeyRotate: false,
+      rotateControl: false,
+      bearing: 0,
       zoomControl: false,
       attributionControl: false,
       preferCanvas: true,
@@ -243,6 +260,7 @@ export function SurveyMap(props: Props) {
       setScale(scaleAt(m));
     };
     m.on('moveend zoomend resize', report);
+    m.on('rotate', () => current.current.onBearing?.(m.getBearing()));
     m.on('dragstart', () => {
       userMoved.current = true;
       current.current.onStopFollowing?.();
@@ -282,6 +300,18 @@ export function SurveyMap(props: Props) {
       userMoved.current = false;
     };
   }, []);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    if (props.heading == null) {
+      if (m.getHeadingUp()) m.stopHeadingUp();
+      return;
+    }
+    m.setHeading(props.heading);
+  }, [props.heading]);
+  useEffect(() => {
+    if (props.northToken) map.current?.setBearing(0);
+  }, [props.northToken]);
   useEffect(() => {
     const m = map.current;
     const route = props.route;

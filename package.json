@@ -19,6 +19,7 @@
   "dependencies": {
     "@capacitor/app": "8.1.0",
     "@capacitor/core": "8.6.2",
+    "@tomickigrzegorz/leaflet-rotate": "0.3.0",
     "firebase": "^12.0.0",
     "idb": "^7.1.1",
     "jsqr": "^1.4.0",
