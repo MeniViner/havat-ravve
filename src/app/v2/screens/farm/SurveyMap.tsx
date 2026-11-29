@@ -537,7 +537,7 @@ export function SurveyMap(props: Props) {
           {base === 'satellite' ? (
             <span dir="auto">
               {credit.includes('Sentinel data 2026')
-                ? credit.includes('EOxCloudless') ? 'לוויין: Sentinel-2 22.11.2026 · EOX' : 'לוויין: Copernicus Sentinel-2, 22.11.2026'
+                ? credit.includes('EOxCloudless') ? 'לוויין: Sentinel-2 22.11.2026 · EOX' : 'לוויין: Sentinel-2, 22.11.2026'
                 : 'לוויין: EOxCloudless (EOX)'}{' '}
               <button type="button" className="farm-sources-toggle" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((v) => !v)}>
                 מקורות
