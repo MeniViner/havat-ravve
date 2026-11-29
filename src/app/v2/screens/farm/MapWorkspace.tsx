@@ -4,7 +4,7 @@ import { connectionCurrent, sections, type Point, type Trail } from '../../../su
 import { AppScreen } from '../../core';
 import { Icon } from '../../kit';
 import { PlaceGlyph, type DrawnTrail } from './SurveyMap';
-import { findRoute, type RouteMode } from '../../../survey/route';
+import { findRoute, HERE, SNAP_METERS, type Here, type RouteMode } from '../../../survey/route';
 import type { Base } from '../../../survey/background';
 import './mapWorkspace.css';
 
@@ -38,6 +38,7 @@ type Props = {
   onFocus: (points: Point[]) => void;
   onHome: () => void;
   onLocate?: () => void;
+  here?: Here | null;
   onLocationDetails?: () => void;
   onOpenTools?: () => void;
   locationLabel?: string;
@@ -136,10 +137,14 @@ const routeReasons = {
   same: 'המוצא והיעד זהים.',
   origin: 'למקום המוצא אין חיבור מאושר לשביל שמתאים לדרך הנסיעה שנבחרה.',
   destination: 'ליעד אין חיבור מאושר לשביל שמתאים לדרך הנסיעה שנבחרה.',
+  weak: 'דיוק המיקום נמוך מדי כדי להניח אותך על שביל מאושר. אפשר לנסות בשטח פתוח או לבחור מקום כמוצא.',
+  offtrail: 'המיקום שלך לא על שביל מאושר, ואין לנו חיבור מאושר ממנו לשבילים. לא ממציאים דרך.',
   disconnected: 'אין מסלול: השבילים המאושרים לא מחוברים בין שני המקומות. לא ממציאים דרך.',
 } as const;
 function RoutePanel(p: {
   places: Place[];
+  here?: Here | null;
+  onLocate?: () => void;
   from: string;
   to: string;
   mode: RouteMode;
@@ -169,10 +174,17 @@ function RoutePanel(p: {
         <span>מוצא</span>
         <select aria-label="מוצא" value={p.from} onChange={(e) => p.onFrom(e.target.value)}>
           <option value="">בחירת מקום</option>
+          <option value={HERE}>המיקום שלי{p.here ? '' : ' (לא זמין עדיין)'}</option>
           {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
       </label>
-      <button type="button" className="fm-swap" onClick={p.onSwap} disabled={!p.from && !p.to}>
+      {p.from === HERE && !p.here && (
+        <div className="fm-route-none" role="status">
+          <span>אין מיקום עדכני מהמכשיר. צריך לאשר גישה למיקום ולחכות לקליטה.</span>
+          {p.onLocate && <button type="button" className="fm-btn" onClick={p.onLocate}>הפעלת המיקום שלי</button>}
+        </div>
+      )}
+      <button type="button" className="fm-swap" onClick={p.onSwap} disabled={(!p.from && !p.to) || p.to === HERE || p.from === HERE}>
         החלפת מוצא ויעד
       </button>
       <label className="fm-field">
@@ -186,12 +198,16 @@ function RoutePanel(p: {
         <div className="fm-route-result" role="status">
           <b>{length(p.result.meters)}</b>
           <small>
+            {p.result.startGap != null && p.result.startGap > 1 ? 'כולל ' + Math.round(p.result.startGap) + ' מ׳ מהמיקום שלך אל השביל (עד ' + SNAP_METERS + ' מ׳, לפי דיוק המיקום). ' : ''}
             לאורך {p.result.trails.length ? p.result.trails.join(' ← ') : 'השבילים המאושרים'} · מרחק לאורך השביל, בלי הערכת זמן
           </small>
           <button type="button" className="fm-btn" onClick={p.onShow}>הצגה במפה</button>
         </div>
       ) : p.result ? (
-        <p className="fm-route-none" role="status">{routeReasons[p.result.reason]}</p>
+        <p className="fm-route-none" role="status">
+          {routeReasons[p.result.reason]}
+          {p.result.reason === 'offtrail' && p.result.nearest != null && ' השביל הקרוב ביותר במרחק ' + Math.round(p.result.nearest) + ' מ׳.'}
+        </p>
       ) : (
         <p className="fm-muted">בוחרים מוצא ויעד. המסלול נבנה רק משבילים מאושרים ומחיבורים שנרשמו בשטח.</p>
       )}
@@ -204,12 +220,14 @@ function PlaceDetails({
   place,
   trails,
   onFocus,
+  onRoute,
   onEdit,
   onTrail,
 }: {
   place: Place;
   trails: DrawnTrail[];
   onFocus: () => void;
+  onRoute: () => void;
   onEdit?: () => void;
   onTrail: (id: string) => void;
 }) {
@@ -262,8 +280,12 @@ function PlaceDetails({
           {expanded ? 'פחות פרטים' : 'עוד פרטים'}
         </button>
       </div>
+      <button className="fm-btn fm-primary" onClick={onRoute}>
+        <Glyph kind="route" size={18} />
+        מסלול לכאן
+      </button>
       {onEdit && (
-        <button className="fm-btn fm-primary" onClick={onEdit}>
+        <button className="fm-btn" onClick={onEdit}>
           <Icon name="edit" />
           עריכת המקום
         </button>
@@ -556,8 +578,8 @@ export function MapWorkspace(p: Props) {
   };
   const layerKeys = Object.keys(layerNames) as Layer[];
   const routeResult = useMemo(
-    () => (routeFrom && routeTo ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode) : null),
-    [p.places, p.trails, routeFrom, routeTo, routeMode]
+    () => (routeFrom && routeTo && !(routeFrom === HERE && !p.here) ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode, p.here) : null),
+    [p.places, p.trails, routeFrom, routeTo, routeMode, p.here]
   );
   const routePoints = routeShown && routeResult?.ok ? routeResult.points : undefined;
   const panel =
@@ -565,6 +587,8 @@ export function MapWorkspace(p: Props) {
       <MapPanel title="מסלול בחווה" onClose={close}>
         <RoutePanel
           places={p.places}
+          here={p.here}
+          onLocate={p.onLocate}
           from={routeFrom}
           to={routeTo}
           mode={routeMode}
@@ -623,6 +647,12 @@ export function MapWorkspace(p: Props) {
           place={place}
           trails={p.trails}
           onFocus={() => p.onFocus([place])}
+          onRoute={() => {
+            setRouteTo(place.id);
+            setRouteFrom(p.here && place.id !== '' ? HERE : '');
+            setRouteShown(false);
+            setSelection('route');
+          }}
           onTrail={(id) => pick({ kind: 'trail', id })}
           onEdit={p.editing && p.onEditPlace ? () => run(() => p.onEditPlace?.(place)) : undefined}
         />

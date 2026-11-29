@@ -50,3 +50,15 @@ r = findRoute(places, [t1, t4], 'A', 'C', 'walk');
 assert.ok(r.ok, 'trail join');
 assert.deepEqual([...reachable(places, trails, 'vehicle')].sort(), ['A', 'B']);
 console.log('PASS route tests');
+// my-location origin: joins only within snap distance of a confirmed trail point, with a precise fix
+r = findRoute(places, trails, 'here', 'C', 'walk', { lat: 31.0005 + 0.00008, lng: 34.0, accuracy: 8 });
+assert.ok(r.ok); assert.ok(r.startGap < 12 && r.meters > 150);
+r = findRoute(places, trails, 'here', 'C', 'walk', { lat: 31.0005, lng: 34.0006, accuracy: 8 });
+assert.equal(r.ok, false); assert.equal(r.reason, 'offtrail'); assert.ok(r.nearest > 30);
+r = findRoute(places, trails, 'here', 'C', 'walk', { lat: 31.0005, lng: 34.0, accuracy: 80 });
+assert.deepEqual(r, { ok: false, reason: 'weak' });
+r = findRoute(places, trails, 'here', 'C', 'walk', null);
+assert.equal(r.ok, false);
+r = findRoute(places, trails, 'here', 'C', 'vehicle', { lat: 31.0005, lng: 34.0, accuracy: 8 });
+assert.equal(r.ok, false); // C unreachable by vehicle
+console.log('PASS my-location route');

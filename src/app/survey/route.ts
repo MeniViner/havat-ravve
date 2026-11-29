@@ -5,8 +5,17 @@ import { connectionCurrent, sections, type Mode, type Point, type Trail, type Ve
 
 export type RouteMode = Extract<Mode, 'walk' | 'vehicle'>;
 export type RouteResult =
-  | { ok: true; points: Point[]; meters: number; trails: string[] }
-  | { ok: false; reason: 'same' | 'origin' | 'destination' | 'disconnected' };
+  | { ok: true; points: Point[]; meters: number; trails: string[]; startGap?: number }
+  | {
+      ok: false;
+      reason: 'same' | 'origin' | 'destination' | 'disconnected' | 'weak' | 'offtrail';
+      nearest?: number;
+    };
+export type Here = { lat: number; lng: number; accuracy?: number | null };
+// "My location" joins the graph only when the fix is precise enough and sits within this many metres
+// of a confirmed trail point or place. Farther than that there is no confirmed way on, so no route.
+export const HERE = 'here';
+export const SNAP_METERS = 30;
 type Drawn = { trail: Trail; points: Vertex[] };
 
 export function distance(a: Point, b: Point) {
@@ -22,7 +31,8 @@ export function findRoute(
   trails: Drawn[],
   fromId: string,
   toId: string,
-  mode: RouteMode
+  mode: RouteMode,
+  here?: Here | null
 ): RouteResult {
   if (fromId === toId) return { ok: false, reason: 'same' };
   const docs = trails.map((t) => t.trail);
@@ -53,7 +63,23 @@ export function findRoute(
       else if (usable.some((u) => u.trail.id === c.targetId)) link(vertexKey(trail.id, c.at), vertexKey(c.targetId, c.targetVertex));
     }
   }
-  const from = 'p:' + fromId,
+  let startGap: number | undefined;
+  if (fromId === HERE) {
+    if (!here) return { ok: false, reason: 'origin' };
+    if (here.accuracy != null && here.accuracy > SNAP_METERS) return { ok: false, reason: 'weak' };
+    at.set(HERE, here);
+    let near = '',
+      low = Infinity;
+    for (const [k, v] of at) {
+      if (k === HERE || !edges.get(k)?.length) continue;
+      const d = distance(here, v);
+      if (d < low) (low = d), (near = k);
+    }
+    if (!near || low > SNAP_METERS) return { ok: false, reason: 'offtrail', nearest: near ? low : undefined };
+    link(HERE, near);
+    startGap = low;
+  }
+  const from = fromId === HERE ? HERE : 'p:' + fromId,
     to = 'p:' + toId;
   if (!edges.get(from)?.length) return { ok: false, reason: 'origin' };
   if (!edges.get(to)?.length) return { ok: false, reason: 'destination' };
@@ -87,7 +113,7 @@ export function findRoute(
     const t = docs.find((x) => x.id === id);
     if (t) names.add(t.name);
   }
-  return { ok: true, points: chain.map((n) => at.get(n)!).map(({ lat, lng }) => ({ lat, lng })), meters: best.get(to)!, trails: [...names] };
+  return { ok: true, points: chain.map((n) => at.get(n)!).map(({ lat, lng }) => ({ lat, lng })), meters: best.get(to)!, trails: [...names], startGap };
 }
 
 export function reachable(places: Place[], trails: Drawn[], mode: RouteMode) {

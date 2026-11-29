@@ -155,6 +155,7 @@ function TeamFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
         locationLabel={locationLabel}
         locationDetail={locationDetail}
         onLocate={locate}
+        here={hasFreshFix ? fix : null}
         onLocationDetails={() => setShowLocation(true)}
         onClosePanel={() => setShowLocation(false)}
         panel={

@@ -79,4 +79,34 @@ for (const persona of ['owner', 'staff']) {
   await page.getByRole('button', { name: 'ניקוי מסלול', exact: true }).click();
 }
 console.log('PASS route panel');
+
+// My location as origin (demo; geolocation is a browser stub, nothing leaves the page)
+await ctx.clearPermissions();
+await page.goto(origin + '/app/farm/map?example=owner');
+await page.locator('.survey-place-button').first().waitFor();
+await page.getByRole('button', { name: 'חיפוש מקום או שביל בחווה' }).or(page.getByRole('combobox')).first().click();
+await page.keyboard.type('חממה');
+await page.getByRole('option').first().click();
+await page.getByRole('button', { name: 'מסלול לכאן' }).click();
+assert.equal(await page.getByLabel('יעד', { exact: true }).inputValue(), 'demo-p-greenhouse', 'search -> route to place');
+await page.getByRole('radio', { name: 'הליכה', exact: true }).check();
+await page.getByLabel('מוצא', { exact: true }).selectOption('here');
+assert.match(await page.locator('.fm-route-none').innerText(), /אין מיקום עדכני/);
+await shot('47-route-location-unavailable');
+await ctx.grantPermissions(['geolocation'], { origin });
+await ctx.setGeolocation({ latitude: 31.24148, longitude: 34.73041, accuracy: 10 });
+await page.getByRole('button', { name: 'הפעלת המיקום שלי' }).click({ timeout: 2500 }).catch(() => {});
+await page.locator('.fm-route-result').waitFor();
+assert.match(await page.locator('.fm-route-result').innerText(), /מ׳/, 'route from my location on a confirmed trail');
+await page.waitForTimeout(300);
+await shot('44-route-from-my-location');
+await page.getByRole('button', { name: 'הצגה במפה', exact: true }).click();
+await page.waitForTimeout(500);
+await shot('45-route-from-my-location-map');
+await ctx.setGeolocation({ latitude: 31.2433, longitude: 34.7345, accuracy: 10 });
+await button('מסלול בחווה').click();
+await page.locator('.fm-route-none').waitFor();
+assert.match(await page.locator('.fm-route-none').innerText(), /לא על שביל מאושר/, 'off-trail fix: no route, no connector');
+await shot('46-route-off-trail');
+console.log('PASS my-location route');
 await browser.close();

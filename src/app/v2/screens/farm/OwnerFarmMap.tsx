@@ -1456,6 +1456,7 @@ export function OwnerFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
         locationLabel={statusText}
         locationDetail={fixDetails}
         onLocate={locate}
+        here={current}
         onHome={() => {
           setFollowing(false);
           setView((v) => ({ id: (v?.id || 0) + 1, home: true }));
