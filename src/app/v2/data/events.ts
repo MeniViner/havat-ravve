@@ -1,11 +1,11 @@
-import { assignmentKey, emptyRegistry, stationCollection, stationRegistryId, stationWritable, type StationRegistry } from '../../../../shared/work-stations';
+import { assignmentKey, cleanStationLocation, emptyRegistry, stationCollection, stationLocationLabel, stationRegistryId, stationWritable, type StationLocation, type StationRegistry } from '../../../../shared/work-stations';
 import { eventMillis } from '../screens/events/logic';
 // Events area data: listeners and writes for M3-M7, N9-N12, V3-V5. Everything goes through db.ts (offline-first writes,
 // transact for read-modify-write) and reuses the shared helpers in data.ts so the guest app and site keep reading the same fields.
 // New, optional fields (see docs/redesign-data/events.md): products.unit, tickets.reminderSentAt, tabs.reminderSentAt / claimedAt,
 // files.mime / size, events/{id}/staffing/{station}.
-import { useMemo } from 'react';
-import { useList, useDoc, write, transact, newId, ConflictError, serverNow } from '../../db';
+import { useEffect, useMemo, useState } from 'react';
+import { useList, useDoc, write, transact, readOnce, newId, ConflictError, serverNow } from '../../db';
 import { nowIso, nowMs } from '../../clock';
 import { activityOp, logActivity } from '../../activity';
 import {
@@ -176,8 +176,40 @@ async function changeStation(eventId: string, station: { id: string; station: st
     if (!stationWritable(registry, station.id)) throw new ConflictError('התחנה עוברת או הוסרה. בחרו תחנה אחרת.');
     const cur = await tx.get<Staffing>(col, station.id);
     const people = fn(cur?.people ? [...cur.people] : []);
-    tx.set(col, station.id, { station: registry.stations[station.id]?.name || cur?.station || station.station, people, needed: cur?.needed ?? station.needed ?? 1 });
+    tx.set(col, station.id, { station: registry.stations[station.id]?.name || cur?.station || station.station, people, needed: cur?.needed ?? station.needed ?? 1, ...(cur?.location ? { location: cur.location } : {}) });
   }, { serverOnly: true });
+}
+/** Sets where one station is at one event (a farm place or free text), or clears it. Other events and the people list are untouched. */
+export async function saveStationLocation(actor: Actor, e: FarmEvent, station: { id: string; station: string; needed?: number }, location: StationLocation | null) {
+  const clean = cleanStationLocation(location);
+  if (location && !clean) throw new ConflictError('בחרו מקום מהמפה או כתבו מיקום.');
+  const col = `events/${e.id}/staffing`;
+  await transact(async (tx) => {
+    const registry = await tx.get<StationRegistry>(stationCollection, stationRegistryId) || emptyRegistry;
+    if (!stationWritable(registry, station.id)) throw new ConflictError('התחנה עוברת או הוסרה. בחרו תחנה אחרת.');
+    const cur = await tx.get<Staffing>(col, station.id);
+    tx.set(col, station.id, { station: registry.stations[station.id]?.name || cur?.station || station.station, people: cur?.people ? [...cur.people] : [], needed: cur?.needed ?? station.needed ?? 1, ...(clean ? { location: clean } : {}) });
+  }, { serverOnly: true });
+  logActivity(actor, 'event', e.id, 'edited', `${e.title}: מיקום ${station.station} ${clean ? 'עודכן ל' + stationLocationLabel(clean) : 'הוסר'}`, { eventId: e.id });
+}
+/** Free-text locations managers typed at any event, newest event first, so a later event can pick one again. Managers only (reads every event). */
+export function usePreviousStationTexts(enabled: boolean, version: string) {
+  const [texts, setTexts] = useState<string[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    (async () => {
+      const events = (await readOnce<FarmEvent>('events', {})).sort((a, b) => eventMillis(b.start) - eventMillis(a.start));
+      const seen = new Set<string>(), out: string[] = [];
+      for (let i = 0; i < events.length && out.length < 12; i += 15) {
+        const lists = await Promise.all(events.slice(i, i + 15).map((x) => readOnce<Staffing>(`events/${x.id}/staffing`, {})));
+        for (const rows of lists) for (const r of rows) { const t = r.location?.text; if (t && !seen.has(t)) { seen.add(t); out.push(t); } }
+      }
+      if (live) setTexts(out.slice(0, 12));
+    })().catch(() => {});
+    return () => { live = false; };
+  }, [enabled, version]);
+  return texts;
 }
 export async function assignToStation(actor: Actor, e: FarmEvent, station: { id: string; station: string; needed?: number }, person: Person) {
   await changeStation(e.id, station, (people) => {

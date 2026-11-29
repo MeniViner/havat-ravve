@@ -91,6 +91,18 @@ try {
   assert.equal((await seen(manager,'events/a/staffing/parking')).people.length,2);
   await S.retireWorkStation({id:created.id,name:'מודיעין'},null);
   assert(!S.catalogStations(await seen(manager,'work_stations/farm')).some(s=>s.id===created.id));
+  // station location per event: a farm place or free text, never both; other events and old rows stay as they are
+  const withLoc=(loc)=>({...station('חניה',[samePerson]),location:loc});
+  const placeLoc={placeId:'greenhouse',placeName:'חממה',lat:31.24,lng:34.73};
+  await setDoc(doc(manager,'events/a/staffing/parking'),withLoc({text:'ליד הכניסה הצפונית'}));
+  await setDoc(doc(manager,'events/b/staffing/parking'),withLoc(placeLoc));
+  assert.equal((await seen(manager,'events/a/staffing/parking')).location.text,'ליד הכניסה הצפונית');
+  assert.equal((await seen(manager,'events/b/staffing/parking')).location.placeName,'חממה');
+  assert.equal((await seen(manager,'events/past/staffing/gate')).location,undefined,'an event that never had a location keeps none');
+  for (const bad of [{text:''},{text:'x'.repeat(121)},{text:'x',placeId:'p'},{placeId:'p',placeName:'n',lat:1},{placeId:'p',placeName:'n',lat:95,lng:1},{placeId:'p',placeName:'n',lat:1,lng:1,extra:1},'text'])
+    await assertFails(setDoc(doc(manager,'events/a/staffing/parking'),withLoc(bad)));
+  await assertFails(setDoc(doc(staff,'events/a/staffing/parking'),withLoc({text:'x'})));
+  assert.equal((await seen(manager,'events/a/staffing/parking')).location.text,'ליד הכניסה הצפונית','refused writes leave the saved location');
   console.log('PASS farm stations: manager permissions, old and new stations, duplicate names and stale edits, cross-event transfer, two roles for one person, interrupted retry, historic events and no resurrection.');
 } finally {
   delete globalThis.stationTestAdapter;

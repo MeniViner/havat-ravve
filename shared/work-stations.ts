@@ -38,3 +38,16 @@ export function moveStationPeople(sourceId: string, source: StationPerson[], tar
     return { ...person, assignmentId: id };
   })];
 }
+
+/** Where a station is for one event: a place on the farm map, or free text. Never both. Stored on that event's staffing row. */
+export type StationLocation = { placeId?: string; placeName?: string; lat?: number; lng?: number; text?: string };
+export const stationLocationTextMax = 120;
+export function cleanStationLocation(value: StationLocation | null | undefined): StationLocation | null {
+  if (!value) return null;
+  const text = (value.text || '').normalize('NFC').trim().replace(/\s+/gu, ' ');
+  if (text) return { text: text.slice(0, stationLocationTextMax) };
+  if (value.placeId && value.placeName && Number.isFinite(value.lat) && Number.isFinite(value.lng))
+    return { placeId: value.placeId, placeName: value.placeName.slice(0, 80), lat: value.lat, lng: value.lng };
+  return null;
+}
+export const stationLocationLabel = (value: StationLocation | null | undefined) => value?.text || value?.placeName || '';

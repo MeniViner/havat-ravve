@@ -218,7 +218,7 @@ async function station(c: Ctx, eventId: string, sid: string, name: string | null
   const people = ((cur?.data.people as Staff[]) || []).map((p) => ({ ...p, hours: p.hours || '' }));
   const write = (next: Staff[]) => {
     if (next.length > Math.max(30, people.length)) throw invalid('uid', 'a station holds at most 30 people');
-    return c.fs.set(col, sid, { station: title, people: next, needed: Number(cur?.data.needed ?? needed ?? 1) });
+    return c.fs.set(col, sid, { station: title, people: next, needed: Number(cur?.data.needed ?? needed ?? 1), ...(cur?.data.location ? { location: cur.data.location } : {}) });
   };
   return { col, title, people, write };
 }

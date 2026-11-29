@@ -608,10 +608,17 @@ service cloud.firestore {
     allow delete: if isManager() && !referenced(resource.data);
    }
    // V4: stations, their people and hours. The crew (F6) and the broadcast audience read it
+    // Where the station is at this event: a farm-map place or free text, never both (shared/work-stations.ts cleanStationLocation)
+   function stationLocationOk(){
+    let l = incoming().get('location', null);
+    return l == null || (l is map && (
+      (l.keys().hasOnly(['text']) && l.text is string && l.text.size() >= 1 && l.text.size() <= 120)
+      || (l.keys().hasOnly(['placeId','placeName','lat','lng']) && str(l.placeId,140) && l.placeId.size() >= 1 && str(l.placeName,80) && l.placeName.size() >= 1 && l.lat is number && l.lng is number && l.lat >= -90 && l.lat <= 90 && l.lng >= -180 && l.lng <= 180)));
+   }
    match /staffing/{sid} {
     allow read: if isStaff();
     allow delete: if isManager() && (resource.data.people.size() == 0 || (movingStation(sid) && transferredPeople(id,sid)));
-    allow create, update: if isManager() && stationAvailable(sid) && stationSizeOk(sid) && (incoming().keys().hasOnly(['station','people','needed']) && str(incoming().station, 60) && incoming().station.size() >= 1 && incoming().people is list && incoming().needed is int && incoming().needed >= 1 && incoming().needed <= 30);
+    allow create, update: if isManager() && stationAvailable(sid) && stationSizeOk(sid) && (incoming().keys().hasOnly(['station','people','needed','location']) && stationLocationOk() && str(incoming().station, 60) && incoming().station.size() >= 1 && incoming().people is list && incoming().needed is int && incoming().needed >= 1 && incoming().needed <= 30);
    }
    // E2-E6, Y1-Y3: the gate log. Create-only: two gates that let in the same entry write the same id ("<ticket>-<n>"),
    // so the second (also a late offline one) is refused. Managers only mark a rejected scan reopened or kept, once.
