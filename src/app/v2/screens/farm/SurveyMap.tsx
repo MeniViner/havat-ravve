@@ -266,11 +266,13 @@ export function SurveyMap(props: Props) {
       setScale(scaleAt(m));
     };
     m.on('moveend zoomend resize', report);
-    m.on('rotate', () => {
-      current.current.onBearing?.(m.getBearing());
-      // Compass mode turns the map only through its own easing loop (getHeadingUp). Any other rotation while
-      // compass mode is on is the user's hand (the plugin stops the loop at the first two-finger touch): hand over.
-      if (current.current.heading != null && !m.getHeadingUp()) current.current.onManualRotate?.();
+    m.on('rotate', () => current.current.onBearing?.(m.getBearing()));
+    // The plugin fires rotatestart only for a hand turn (two fingers past the threshold), never for the compass easing
+    // loop or a programmatic reset. A hand turn ends compass mode and following, so later fixes do not pull the map back.
+    m.on('rotatestart', () => {
+      userMoved.current = true;
+      current.current.onStopFollowing?.();
+      current.current.onManualRotate?.();
     });
     m.on('dragstart', () => {
       userMoved.current = true;

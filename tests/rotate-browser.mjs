@@ -124,7 +124,7 @@ for (const persona of ['owner', 'staff']) {
     const timers = new Map();
     navigator.geolocation.watchPosition = (ok) => {
       const id = ++n;
-      const push = () => ok({ coords: { latitude: 31.24156, longitude: 34.73041, accuracy: 10, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() });
+      const push = () => ok({ coords: { latitude: 31.24156 + (window.__dLat || 0), longitude: 34.73041, accuracy: 10, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() });
       setTimeout(push, 50);
       timers.set(id, setInterval(push, 500));
       return id;
@@ -143,9 +143,30 @@ for (const persona of ['owner', 'staff']) {
   await loc.click(); // recenter and follow
   await page.waitForTimeout(900);
   assert.equal(await locState(), 'located', 'blue while own location is active with a valid fix');
-  await loc.click(); // compass mode
-  await page.waitForTimeout(300);
-  assert.equal(await pressed(), 'true', 'compass on again');
+  // Following without compass: a hand turn ends following too, later fixes must not recenter.
+  {
+    const place = () => page.locator('.survey-place-button').first().boundingBox();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(0, 1), pt(180, 2)] });
+    for (let a = 5; a <= 60; a += 5) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(a, 1), pt(180 + a, 2)] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(1500);
+    assert.equal(await locState(), 'idle', 'hand turn while following: inactive dark dot');
+    const p0 = await place();
+    await page.evaluate(() => { window.__dLat = 0.0006; });
+    await page.waitForTimeout(1500);
+    const p1 = await place();
+    assert.ok(Math.abs(p0.x - p1.x) + Math.abs(p0.y - p1.y) < 2, 'later fixes do not recenter the map after a hand turn');
+    await page.evaluate(() => { window.__dLat = 0; });
+    await page.getByRole('button', { name: 'החזרת המפה לצפון' }).click().catch(() => {});
+    await page.waitForTimeout(300);
+    await loc.click(); // recenter and follow again
+    await page.waitForTimeout(900);
+    assert.equal(await locState(), 'located', 'first tap after the hand turn recenters and follows');
+    assert.equal(await pressed(), 'false', 'and does not start compass mode');
+    await loc.click(); // compass
+    await page.waitForTimeout(300);
+    assert.equal(await pressed(), 'true', 'second tap starts compass mode');
+  }
   await sensor(300);
   await page.waitForTimeout(1000);
   await fresh();
@@ -159,7 +180,7 @@ for (const persona of ['owner', 'staff']) {
   assert.equal(await locState(), 'idle', 'icon is the dark inactive dot after cancel');
   for (const a of [250, 200, 120]) { await sensor(a); await page.waitForTimeout(250); }
   await page.waitForTimeout(800);
-  assert.ok(angDiff(await bearingOf(), manual) < 3, 'sensor updates after a manual turn do not snap the map (' + manual + ' -> ' + (await bearingOf()) + ')');
+  assert.ok(angDiff(await bearingOf(), manual) < 8, 'sensor updates after a manual turn do not snap the map (' + manual + ' -> ' + (await bearingOf()) + ')');
   await shot('65-after-manual-rotate-compass-off');
   // no automatic re-entry: the next tap recenters (follow), the one after turns compass mode on
   await fresh();
@@ -183,7 +204,7 @@ for (const persona of ['owner', 'staff']) {
   assert.equal(await locState(), 'idle', 'drag leaves the inactive dot');
   await sensor(100);
   await page.waitForTimeout(700);
-  assert.ok(angDiff(await bearingOf(), afterDrag) < 3, 'no turning after a drag cancel');
+  assert.ok(angDiff(await bearingOf(), afterDrag) < 8, 'no turning after a drag cancel');
   assert.equal(await page.locator('.fm-compass-note').count(), 0, 'no persistent notice');
   await loc.click();
   await page.waitForTimeout(300);

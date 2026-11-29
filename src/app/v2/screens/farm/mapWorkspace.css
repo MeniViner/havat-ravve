@@ -797,5 +797,6 @@ html[data-theme='dark'] .farm-map-workspace {
 /* keyboard open on the map: keep the pre-keyboard layout, hide the navigation, let the keyboard cover the bottom */
 html[data-map-kb='open'] .farm-map-workspace.k-screen,
 html[data-map-kb='open'] .k-screen:has(.farm-map-workspace),
-html[data-map-kb='open'] .farm-map-workspace{height:var(--kb-stable-h)}
+html[data-map-kb='open'] .farm-map-workspace{height:var(--kb-stable-h);position:fixed;top:0;left:0;right:0}
 html[data-map-kb='open'] .k-nav{visibility:hidden}
+html[data-map-kb='open'],html[data-map-kb='open'] body{overflow:hidden;overflow:clip}
