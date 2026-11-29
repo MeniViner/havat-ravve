@@ -46,6 +46,10 @@ type Props = {
   rotationLocked?: boolean;
   northToken?: number;
   onBearing?: (deg: number) => void;
+  /** The user turned the map by hand while compass mode was driving it. */
+  onManualRotate?: () => void;
+  /** The user dragged the map. */
+  onManualPan?: () => void;
   panelRef?: { current: HTMLElement | null };
   onPick: (p: Point) => void;
   onPlace: (id: string) => void;
@@ -262,10 +266,16 @@ export function SurveyMap(props: Props) {
       setScale(scaleAt(m));
     };
     m.on('moveend zoomend resize', report);
-    m.on('rotate', () => current.current.onBearing?.(m.getBearing()));
+    m.on('rotate', () => {
+      current.current.onBearing?.(m.getBearing());
+      // Compass mode turns the map only through its own easing loop (getHeadingUp). Any other rotation while
+      // compass mode is on is the user's hand (the plugin stops the loop at the first two-finger touch): hand over.
+      if (current.current.heading != null && !m.getHeadingUp()) current.current.onManualRotate?.();
+    });
     m.on('dragstart', () => {
       userMoved.current = true;
       current.current.onStopFollowing?.();
+      current.current.onManualPan?.();
     });
     m.on('click', (e: L.LeafletMouseEvent) => {
       const state = current.current;

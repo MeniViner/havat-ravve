@@ -1530,6 +1530,8 @@ export function OwnerFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             rotationLocked={ui.rotationLocked}
             northToken={ui.northToken}
             onBearing={ui.onBearing}
+            onManualRotate={ui.onManualRotate}
+            onManualPan={ui.onManualPan}
             following={following}
             onStopFollowing={() => setFollowing(false)}
             sketch={page === 'sketch' && movingSketch === null}

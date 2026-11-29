@@ -26,6 +26,8 @@ type MapUI = {
   rotationLocked?: boolean;
   northToken?: number;
   onBearing?: (deg: number) => void;
+  onManualRotate?: () => void;
+  onManualPan?: () => void;
 };
 type Props = {
   places: Place[];
@@ -91,14 +93,13 @@ function Glyph({ kind, size = 22 }: { kind: 'layers' | 'fit' | 'target' | 'trail
   );
 }
 
-// Locate icons follow Google Maps for Android 25.39+: blue dot when the map is off your position, compass when centered on you.
-// Shapes: Material "explore" and "navigation" (Apache-2.0, Google LLC).
+// Locate icons follow Google Maps for Android 25.39+: dot with a ring. Dark by default, blue only while own location is active with a valid fix.
+// Shapes: Material "navigation" arrow for heading mode (Apache-2.0, Google LLC).
 const LOC_DOT = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z';
 const LOC_HALO = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16z';
-const LOC_EXPLORE = 'M12 10.9c-.61 0-1.1.49-1.1 1.1s.49 1.1 1.1 1.1c.61 0 1.1-.49 1.1-1.1s-.49-1.1-1.1-1.1zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm2.19 12.19L6 18l3.81-8.19L18 6l-3.81 8.19z';
 const LOC_ARROW = 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z';
 function LocateGlyph({ state }: { state: 'idle' | 'located' | 'compass' }) {
-  const d = state === 'compass' ? LOC_ARROW : state === 'located' ? LOC_EXPLORE : LOC_DOT + LOC_HALO;
+  const d = state === 'compass' ? LOC_ARROW : LOC_DOT + LOC_HALO;
   return (
     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" data-locate-state={state}>
       <path d={d} fillRule="evenodd" />
@@ -553,8 +554,14 @@ export function MapWorkspace(p: Props) {
   const [compassNote, setCompassNote] = useState('');
   const locked = !!p.editing || !!p.dock;
   useEffect(() => {
-    if (locked && compass) { endCompass(); setCompassNote('במצב עריכה המפה נשארת עם צפון למעלה, כדי שהנקודות יישמרו במקום המדויק.'); }
+    if (locked && compass) endCompass();
   }, [locked, compass]);
+  // Only a tap the user made can leave a note (sensor refused, none available). It clears itself and on a tap.
+  useEffect(() => {
+    if (!compassNote) return;
+    const id = window.setTimeout(() => setCompassNote(''), 4000);
+    return () => window.clearTimeout(id);
+  }, [compassNote]);
   const [locateStep, setLocateStep] = useState(0);
   const stopCompass = useRef<(() => void) | null>(null);
   const endCompass = () => {
@@ -565,8 +572,14 @@ export function MapWorkspace(p: Props) {
   };
   useEffect(() => () => stopCompass.current?.(), []);
   useEffect(() => {
-    if (!p.here && compass) { endCompass(); setCompassNote('אין מיקום עדכני, מצב המצפן נעצר.'); }
+    if (!p.here && compass) endCompass();
   }, [p.here, compass]);
+  // A hand turn or drag ends compass mode and following. The map stays where the user left it, nothing re-enters
+  // by itself: the next location tap recenters and follows, the one after turns compass mode on again.
+  const manualMove = () => {
+    if (compass) endCompass();
+    setLocateStep(0);
+  };
   const locateClick = async () => {
     dismissHint();
     setCompassNote('');
@@ -803,6 +816,8 @@ export function MapWorkspace(p: Props) {
             rotationLocked: locked,
             northToken,
             onBearing: setBearing,
+            onManualRotate: manualMove,
+            onManualPan: manualMove,
             base,
           })}
         </div>
@@ -852,7 +867,7 @@ export function MapWorkspace(p: Props) {
                 </svg>
               </button>
             )}
-            {compassNote && <p className="fm-compass-note" role="status">{compassNote}</p>}
+            {compassNote && <p className="fm-compass-note" role="status" onClick={() => setCompassNote('')}>{compassNote}</p>}
             <div className="fm-rail">
               {p.onLocate && (
                 <button

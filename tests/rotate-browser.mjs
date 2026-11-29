@@ -58,6 +58,7 @@ const bearingOf = () => page.evaluate(() => {
 const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 for (const persona of ['owner', 'staff']) {
   await page.goto(origin + '/app/farm/map?example=' + persona);
+
   await page.locator('.survey-place-button').first().waitFor();
   assert.equal(await page.locator('.fm-north').count(), 0, 'no north button at bearing 0');
   // two-finger rotation (CDP touch)
@@ -92,6 +93,7 @@ for (const persona of ['owner', 'staff']) {
   if (persona === 'owner') await shot('61-locate-icon-idle');
   await page.getByRole('button', { name: 'המיקום שלי', exact: true }).click();
   await page.waitForTimeout(800);
+  await page.waitForFunction(() => document.querySelector('.fm-locate svg')?.getAttribute('data-locate-state') === 'located', null, { timeout: 20000 }).catch(() => {});
   assert.equal(await locState(), 'located', 'locate icon located after first tap');
   const sz = await page.evaluate(() => ['.fm-locate', '.fm-fit', '[aria-label="שכבות המפה"]'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
   assert.ok(sz[0][0] >= 44 && sz[0][0] <= sz[1][0] + 4 && sz[0][0] === sz[0][1], 'locate button is hit-area sized and no bigger than the other controls ' + JSON.stringify(sz));
@@ -111,6 +113,82 @@ for (const persona of ['owner', 'staff']) {
   await sensor(200);
   await page.waitForTimeout(600);
   assert.ok(angDiff(await bearingOf(), b2) < 8, 'no further turning after compass off');
+
+  // Manual rotation cancels compass mode: later sensor updates must not turn the map back.
+  // (Runs last, on the final persona: the saved location state it leaves behind is not reset between page loads.)
+  if (persona === 'staff') {
+  // A fake geolocation feed: one fix every 500 ms, as a phone gives. The browser mock delivers a single fix that goes
+  // stale after 15 s, which would end compass mode for the wrong reason.
+  await page.addInitScript(() => {
+    let n = 0;
+    const timers = new Map();
+    navigator.geolocation.watchPosition = (ok) => {
+      const id = ++n;
+      const push = () => ok({ coords: { latitude: 31.24156, longitude: 34.73041, accuracy: 10, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: Date.now() });
+      setTimeout(push, 50);
+      timers.set(id, setInterval(push, 500));
+      return id;
+    };
+    navigator.geolocation.clearWatch = (id) => { clearInterval(timers.get(id)); timers.delete(id); };
+  });
+  await page.goto(origin + '/app/farm/map?example=staff');
+  await page.locator('.survey-place-button').first().waitFor();
+  const fresh = async () => {};
+  const keep = 0;
+  const loc = page.getByRole('button', { name: 'המיקום שלי', exact: true });
+  const pressed = async () => loc.getAttribute('aria-pressed');
+  await page.getByRole('button', { name: 'החזרת המפה לצפון' }).click().catch(() => {});
+  await page.waitForTimeout(300);
+  await fresh();
+  await loc.click(); // recenter and follow
+  await page.waitForTimeout(900);
+  assert.equal(await locState(), 'located', 'blue while own location is active with a valid fix');
+  await loc.click(); // compass mode
+  await page.waitForTimeout(300);
+  assert.equal(await pressed(), 'true', 'compass on again');
+  await sensor(300);
+  await page.waitForTimeout(1000);
+  await fresh();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(0, 1), pt(180, 2)] });
+  for (let a = 5; a <= 60; a += 5) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(a, 1), pt(180 + a, 2)] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(1500); // the plugin's own rotation inertia settles
+  const manual = await bearingOf();
+  assert.equal(await pressed(), 'false', 'manual rotation cancels compass mode');
+  assert.equal(await page.locator('.fm-compass-note').count(), 0, 'no notice on manual cancel');
+  assert.equal(await locState(), 'idle', 'icon is the dark inactive dot after cancel');
+  for (const a of [250, 200, 120]) { await sensor(a); await page.waitForTimeout(250); }
+  await page.waitForTimeout(800);
+  assert.ok(angDiff(await bearingOf(), manual) < 3, 'sensor updates after a manual turn do not snap the map (' + manual + ' -> ' + (await bearingOf()) + ')');
+  await shot('65-after-manual-rotate-compass-off');
+  // no automatic re-entry: the next tap recenters (follow), the one after turns compass mode on
+  await fresh();
+  await loc.click();
+  await page.waitForTimeout(500);
+  assert.equal(await pressed(), 'false', 'first tap after a cancel only recenters');
+  assert.equal(await locState(), 'located', 'blue while own location is active');
+  await fresh();
+  await loc.click();
+  await page.waitForTimeout(300);
+  assert.equal(await pressed(), 'true', 'second tap turns compass mode on');
+  // a drag cancels compass mode and following too
+  await sensor(300);
+  await fresh();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 400, id: 1 }] });
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200 - i * 8, y: 400 + i * 6, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(500);
+  const afterDrag = await bearingOf();
+  assert.equal(await pressed(), 'false', 'drag cancels compass mode');
+  assert.equal(await locState(), 'idle', 'drag leaves the inactive dot');
+  await sensor(100);
+  await page.waitForTimeout(700);
+  assert.ok(angDiff(await bearingOf(), afterDrag) < 3, 'no turning after a drag cancel');
+  assert.equal(await page.locator('.fm-compass-note').count(), 0, 'no persistent notice');
+  await loc.click();
+  await page.waitForTimeout(300);
+  assert.equal(await pressed(), 'false', 'tap after a drag cancel recenters first');
+  }
 }
 console.log('PASS rotation and compass (synthetic sensor events, no hardware)');
 

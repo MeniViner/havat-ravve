@@ -208,6 +208,8 @@ function TeamFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             rotationLocked={ui.rotationLocked}
             northToken={ui.northToken}
             onBearing={ui.onBearing}
+            onManualRotate={ui.onManualRotate}
+            onManualPan={ui.onManualPan}
             homeView={homeView}
             following={following && hasFreshFix}
             onStopFollowing={() => setFollowing(false)}
