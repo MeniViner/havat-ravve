@@ -117,7 +117,7 @@ export async function retireWorkStation(source: WorkStation, target: WorkStation
         const replacement = await tx.get<Staffing>(col, to);
         const people = moveStationPeople(from, original.people, replacement?.people || []);
         tx.set(col, to, { station: registry.stations[to]?.name || replacement?.station || target.name,
-          needed: replacement?.needed ?? original.needed ?? 1, people });
+          needed: replacement?.needed ?? original.needed ?? 1, people, ...(replacement?.location ? { location: replacement.location } : {}) });
       }
       tx.remove(col, from);
       return false;

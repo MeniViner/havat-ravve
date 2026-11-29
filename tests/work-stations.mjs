@@ -91,6 +91,29 @@ try {
   assert.equal((await seen(manager,'events/a/staffing/parking')).people.length,2);
   await S.retireWorkStation({id:created.id,name:'מודיעין'},null);
   assert(!S.catalogStations(await seen(manager,'work_stations/farm')).some(s=>s.id===created.id));
+  // station location per event: a farm place or free text, never both; other events and old rows stay as they are
+  const withLoc=(loc)=>({...station('חניה',[samePerson]),location:loc});
+  const placeLoc={placeId:'greenhouse',placeName:'חממה',lat:31.24,lng:34.73};
+  await setDoc(doc(manager,'events/a/staffing/parking'),withLoc({text:'ליד הכניסה הצפונית'}));
+  await setDoc(doc(manager,'events/b/staffing/parking'),withLoc(placeLoc));
+  assert.equal((await seen(manager,'events/a/staffing/parking')).location.text,'ליד הכניסה הצפונית');
+  assert.equal((await seen(manager,'events/b/staffing/parking')).location.placeName,'חממה');
+  assert.equal((await seen(manager,'events/past/staffing/gate')).location,undefined,'an event that never had a location keeps none');
+  for (const bad of [{text:''},{text:'x'.repeat(121)},{text:'x',placeId:'p'},{placeId:'p',placeName:'n',lat:1},{placeId:'p',placeName:'n',lat:95,lng:1},{placeId:'p',placeName:'n',lat:1,lng:1,extra:1},'text'])
+    await assertFails(setDoc(doc(manager,'events/a/staffing/parking'),withLoc(bad)));
+  await assertFails(setDoc(doc(staff,'events/a/staffing/parking'),withLoc({text:'x'})));
+  assert.equal((await seen(manager,'events/a/staffing/parking')).location.text,'ליד הכניסה הצפונית','refused writes leave the saved location');
+  // history longer than 12: every earlier text stays reachable from a fresh session; old events are not changed by a new edit
+  const millis=(v)=>Date.parse(String(v));
+  await env.withSecurityRulesDisabled(async(c)=>{ for(let i=1;i<=16;i++){ await setDoc(doc(c.firestore(),'events/h'+i),{title:'h'+i,published:true,start:new Date(Date.UTC(2029,0,i)).toISOString()}); await setDoc(doc(c.firestore(),'events/h'+i+'/staffing/gate'),{...station('שער',[]),location:{text:'מקום '+i}}); } });
+  const before=await seen(manager,'events/h1/staffing/gate');
+  await setDoc(doc(manager,'events/b/staffing/parking'),{...station('חניה',[samePerson]),location:{text:'מקום חדש בחורף'}});
+  const fresh=user('manager');
+  const texts=await S.collectStationTexts(async()=>(await getDocsFromServer(collection(fresh,'events'))).docs.map(row),async(id)=>(await getDocsFromServer(collection(fresh,'events/'+id+'/staffing'))).docs.map(row),millis);
+  assert(texts.length>=17,'all history is returned, not capped at 12: '+texts.length);
+  assert(texts.includes('מקום 1')&&texts.includes('מקום חדש בחורף')&&texts.includes('ליד הכניסה הצפונית'));
+  assert.equal(texts.indexOf('מקום חדש בחורף')<texts.indexOf('מקום 1'),true,'newest event first');
+  assert.deepEqual(await seen(manager,'events/h1/staffing/gate'),before,'an older event keeps its own location after a newer edit');
   console.log('PASS farm stations: manager permissions, old and new stations, duplicate names and stale edits, cross-event transfer, two roles for one person, interrupted retry, historic events and no resurrection.');
 } finally {
   delete globalThis.stationTestAdapter;
