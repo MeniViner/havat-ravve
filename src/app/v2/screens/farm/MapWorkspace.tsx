@@ -603,7 +603,7 @@ export function MapWorkspace(p: Props) {
             <div className="fm-rail">
               {p.onLocate && (
                 <button
-                  className="fm-icon"
+                  className="fm-icon fm-locate"
                   title="המיקום שלי"
                   aria-label="המיקום שלי"
                   onClick={() => {dismissHint(); run(p.onLocate);}}
@@ -612,7 +612,7 @@ export function MapWorkspace(p: Props) {
                 </button>
               )}
               <button
-                className="fm-icon"
+                className="fm-icon fm-fit"
                 title="מבט על החווה"
                 aria-label="מבט על החווה"
                 onClick={() => run(p.onHome)}

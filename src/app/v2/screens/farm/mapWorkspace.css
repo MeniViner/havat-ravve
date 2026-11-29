@@ -733,3 +733,8 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-editpill{height:38px;padding:0 14px;gap:7px;font-size:14px;font-weight:600;line-height:1;border-radius:19px}
 .fm-editpill svg{flex:none}
 @media(max-width:760px){.fm-search-field{font-size:15px}.fm-search-field input{font-size:15px}}
+.fm-rail{background:none;border:0;box-shadow:none;padding:0;gap:12px;justify-items:center}
+.fm-rail button+button{border-top:0}
+.fm-rail .fm-icon{border:1px solid var(--fm-line);box-shadow:0 2px 8px rgba(26,40,31,.22),0 1px 2px rgba(26,40,31,.18);background:var(--fm-paper)}
+.fm-rail .fm-locate{width:52px;min-width:52px;height:52px;min-height:52px;border-radius:50%}
+.fm-rail .fm-fit{width:42px;min-width:42px;height:42px;min-height:42px;border-radius:12px}
