@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Place } from '../../../types';
 import { connectionCurrent, sections, type Point, type Trail } from '../../../survey/model';
-import { AppScreen, go } from '../../core';
+import { AppScreen } from '../../core';
 import { Icon } from '../../kit';
 import { PlaceGlyph, type DrawnTrail } from './SurveyMap';
 import type { Base } from '../../../survey/background';
@@ -540,28 +540,11 @@ export function MapWorkspace(p: Props) {
     );
   return (
     <AppScreen className={'farm-map-workspace' + (p.toolbar ? ' map-home-framing' : '')} variant="plain">
-      <header className={'fm-header' + (p.editing ? ' fm-header-edit' : '')}>
-        {p.toolbar || (
-          <>
-            <div className="fm-brand">
-              <img src="/assets/rava-logo.png" alt="" />
-              <div>
-                <strong>חוות רווה</strong>
-                <h1>
-                  <Glyph kind="map" />
-                  מפת החווה
-                </h1>
-              </div>
-            </div>
-            <div className="fm-actions">
-              <button className="fm-back" aria-label="חזרה לחווה" onClick={() => go('/farm')}>
-                <span>חזרה לחווה</span>
-                <Icon name="back" size={19} />
-              </button>
-            </div>
-          </>
-        )}
-      </header>
+      {p.toolbar ? (
+        <header className={'fm-header' + (p.editing ? ' fm-header-edit' : '')}>{p.toolbar}</header>
+      ) : (
+        <h1 className="k-sr">מפת החווה</h1>
+      )}
       <div
         className={'fm-viewport' + (panel ? ' fm-with-panel' : '') + (p.dock ? ' fm-with-dock' : '')}
         onKeyDown={(e) => {
