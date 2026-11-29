@@ -102,4 +102,58 @@ for (const persona of ['owner', 'staff']) {
   assert.ok(angDiff(await bearingOf(), b2) < 8, 'no further turning after compass off');
 }
 console.log('PASS rotation and compass (synthetic sensor events, no hardware)');
+
+// Regression: renderer workaround, basemap switches, route rendering, mount/unmount, edit lock (owner)
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(m.text()); });
+await page.goto(origin + '/app/farm/map?example=owner');
+await page.locator('.survey-place-button').first().waitFor();
+const cdp2 = await ctx.newCDPSession(page);
+const twist = async () => {
+  const pt = (deg, id) => ({ x: 195 + 90 * Math.cos(deg * Math.PI / 180), y: 450 + 90 * Math.sin(deg * Math.PI / 180), id });
+  await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(0, 1), pt(180, 2)] });
+  for (let a = 5; a <= 70; a += 5) await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [pt(a, 1), pt(180 + a, 2)] });
+  await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+};
+await twist();
+assert.ok(Math.abs(await bearingOf()) > 25);
+for (const base of ['מפת דרכים', 'לוויין', 'תצלום אוויר']) {
+  await button('שכבות המפה').click();
+  await page.getByRole('radio', { name: base, exact: true }).check();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  assert.ok(await page.locator('.survey-place-button').count() > 0, 'places render on ' + base + ' while rotated');
+}
+await button('מסלול בחווה').click();
+await page.getByLabel('מוצא', { exact: true }).selectOption({ label: 'ליד הכניסה' });
+await page.getByLabel('יעד', { exact: true }).selectOption({ label: 'חממה' });
+await page.getByRole('button', { name: 'הצגה במפה', exact: true }).click();
+await page.waitForTimeout(600);
+const blue = await page.evaluate(() => [...document.querySelectorAll('.leaflet-container canvas')].reduce((n, c) => {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 31) < 6 && Math.abs(d[i + 1] - 95) < 6 && Math.abs(d[i + 2] - 191) < 6 && d[i + 3] > 200) n++;
+  return n;
+}, 0));
+assert.ok(blue > 200, 'route drawn while rotated (' + blue + ')');
+await shot('53-route-while-rotated');
+// edit lock: entering edit mode resets north and blocks rotation
+await button('עריכה למנהלים').click();
+await page.waitForTimeout(500);
+assert.equal(await page.locator('.fm-north').count(), 0, 'edit mode resets north');
+await twist();
+assert.equal(await page.locator('.fm-north').count(), 0, 'no rotation in edit mode');
+await shot('54-edit-mode-north-up');
+await page.getByRole('button', { name: /סיום עריכה|חזרה למפה/ }).first().click();
+await page.waitForTimeout(400);
+await twist();
+assert.ok(Math.abs(await bearingOf()) > 25, 'rotation available again after edit');
+// unmount/mount the map screen
+await page.getByRole('button', { name: 'החווה' }).first().click();
+await page.waitForTimeout(500);
+await page.getByRole('button', { name: 'מפה', exact: true }).first().click();
+await page.locator('.survey-place-button').first().waitFor();
+assert.deepEqual(errors, [], 'no page errors: ' + errors.join(' | ').slice(0, 300));
+console.log('PASS rotation regressions and edit lock');
 await browser.close();

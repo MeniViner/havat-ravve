@@ -1527,6 +1527,7 @@ export function OwnerFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             route={ui.route}
             routeAccess={ui.routeAccess}
             heading={ui.heading}
+            rotationLocked={ui.rotationLocked}
             northToken={ui.northToken}
             onBearing={ui.onBearing}
             following={following}

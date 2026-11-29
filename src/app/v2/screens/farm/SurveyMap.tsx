@@ -43,6 +43,7 @@ type Props = {
   route?: Point[];
   routeAccess?: Point[];
   heading?: number | null;
+  rotationLocked?: boolean;
   northToken?: number;
   onBearing?: (deg: number) => void;
   panelRef?: { current: HTMLElement | null };
@@ -223,6 +224,7 @@ function scaleAt(map: L.Map) {
 export function SurveyMap(props: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
+  const locked = !!props.rotationLocked || !!props.selecting;
   const current = useRef(props);
   const initialized = useRef(false);
   const userMoved = useRef(false);
@@ -303,12 +305,22 @@ export function SurveyMap(props: Props) {
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    if (props.heading == null) {
+    if (props.heading == null || locked) {
       if (m.getHeadingUp()) m.stopHeadingUp();
       return;
     }
     m.setHeading(props.heading);
-  }, [props.heading]);
+  }, [props.heading, locked]);
+  useEffect(() => {
+    // Editing and point picking convert screen points to farm coordinates: keep the map north-up there.
+    const m = map.current;
+    if (!m) return;
+    m.options.touchRotate = !locked;
+    if (locked) {
+      if (m.getHeadingUp()) m.stopHeadingUp();
+      if (m.getBearing() !== 0) m.setBearing(0);
+    }
+  }, [locked]);
   useEffect(() => {
     if (props.northToken) map.current?.setBearing(0);
   }, [props.northToken]);

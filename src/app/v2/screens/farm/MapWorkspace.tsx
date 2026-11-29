@@ -23,6 +23,7 @@ type MapUI = {
   route?: Point[];
   routeAccess?: Point[];
   heading?: number | null;
+  rotationLocked?: boolean;
   northToken?: number;
   onBearing?: (deg: number) => void;
 };
@@ -533,6 +534,10 @@ export function MapWorkspace(p: Props) {
   const [compass, setCompass] = useState(false);
   const [northToken, setNorthToken] = useState(0);
   const [compassNote, setCompassNote] = useState('');
+  const locked = !!p.editing || !!p.dock;
+  useEffect(() => {
+    if (locked && compass) { endCompass(); setCompassNote('במצב עריכה המפה נשארת עם צפון למעלה, כדי שהנקודות יישמרו במקום המדויק.'); }
+  }, [locked, compass]);
   const [locateStep, setLocateStep] = useState(0);
   const stopCompass = useRef<(() => void) | null>(null);
   const endCompass = () => {
@@ -549,6 +554,10 @@ export function MapWorkspace(p: Props) {
     dismissHint();
     setCompassNote('');
     if (compass) { endCompass(); setLocateStep(1); return; }
+    if (locateStep === 1 && p.here && locked) {
+      setCompassNote('במצב עריכה המפה נשארת עם צפון למעלה, כדי שהנקודות יישמרו במקום המדויק.');
+      return;
+    }
     if (locateStep === 1 && p.here) {
       const started = await startCompass((deg) => setHeading(deg));
       if (!started.ok) {
@@ -765,7 +774,8 @@ export function MapWorkspace(p: Props) {
             layers,
             route: routePoints,
             routeAccess: routeShown && routeResult?.ok ? routeResult.access : undefined,
-            heading: compass ? heading : null,
+            heading: compass && !locked ? heading : null,
+            rotationLocked: locked,
             northToken,
             onBearing: setBearing,
             base,
