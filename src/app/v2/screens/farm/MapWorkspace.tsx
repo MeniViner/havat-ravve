@@ -604,18 +604,18 @@ export function MapWorkspace(p: Props) {
               >
                 <Glyph kind="fit" />
               </button>
-              {p.onToggleEdit && (
-                <button
-                  className={'fm-icon' + (p.editing ? ' fm-icon-active' : '')}
-                  title={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכת המפה'}
-                  aria-label={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכת המפה'}
-                  aria-pressed={!!p.editing}
-                  onClick={() => run(p.onToggleEdit)}
-                >
-                  <Icon name={p.editing ? 'check' : 'edit'} size={19} />
-                </button>
-              )}
             </div>
+            {p.onToggleEdit && (
+              <button
+                className={'fm-editpill' + (p.editing ? ' fm-icon-active' : '') + (p.dock ? ' fm-editpill-up' : '')}
+                aria-label={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכה למנהלים'}
+                aria-pressed={!!p.editing}
+                onClick={() => run(p.onToggleEdit)}
+              >
+                <Icon name={p.editing ? 'check' : 'edit'} size={16} />
+                <span>{p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכה למנהלים'}</span>
+              </button>
+            )}
             {p.editing && !panel && p.onOpenTools && (
               <button className="fm-btn fm-tools" onClick={() => run(p.onOpenTools)}>
                 <Icon name="sliders" size={17} />

@@ -46,6 +46,18 @@
     ],
     "processing": "Contains modified Copernicus Sentinel data 2026. Regional subset from the L2A true-color COG, resampled from EPSG:32636 to EPSG:3857 and encoded in JPEG."
   },
+  "farmSatellite": {
+    "file": "farm-s2-20261122.jpg",
+    "size": [800, 800],
+    "author": "Copernicus Sentinel-2",
+    "captureDate": "2026-11-22",
+    "nativeResolutionMetres": 10,
+    "source": "https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_36RXV_20261122_0_L2A",
+    "centre": [31.36392724, 34.97540517],
+    "centreNote": "Owner-entered entrance pin, confirmed by the owner as the intended point; not a surveyed position.",
+    "boundsSouthWestNorthEast": [[31.32798776, 34.93332354], [31.39985298, 35.01748681]],
+    "processing": "Contains modified Copernicus Sentinel data 2026. 8 km square subset of the L2A true-color COG, resampled from EPSG:32636 to EPSG:3857, JPEG."
+  },
   "globalSatellite": {
     "author": "EOX IT Services GmbH",
     "source": "https://cloudless.eox.at",

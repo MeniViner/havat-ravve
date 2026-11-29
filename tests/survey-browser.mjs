@@ -78,7 +78,7 @@ try {
   const button = (name) => page.getByRole('button', { name, exact: true });
   const find = page.getByRole('combobox', { name: 'חיפוש מקום או שביל בחווה' });
   const heading = name => page.getByRole('heading', { name, exact: true });
-  const editMode = async () => { await button('עריכת המפה').click(); };
+  const editMode = async () => { await button('עריכה למנהלים').click(); };
   const add = async () => {
     await page.getByRole('button', { name: /^הוספת מקום/ }).click();
     await button('בחירת נקודה במפה').click();
@@ -267,7 +267,7 @@ try {
       await page.goto(origin + '/app/farm/map?example=' + role + '&scenario=' + day);
       await page.getByRole('heading', { name: 'מפת החווה' }).waitFor();
       await page.locator('.leaflet-container').waitFor();
-      assert.equal(await button('עריכת המפה').count(), 0);
+      assert.equal(await button('עריכה למנהלים').count(), 0);
       await searchFor('שביל החממה');
       assert.equal(await button('עריכת השביל').count(), 0);
       const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });

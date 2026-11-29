@@ -64,7 +64,7 @@ await page.waitForTimeout(400);
 await shot('03-owner-satellite');
 
 // 4) Edit mode on
-await button('עריכת המפה').click();
+await button('עריכה למנהלים').click();
 await page.waitForTimeout(500);
 await shot('04-owner-editing');
 await button('סיום עריכה').click();

@@ -284,7 +284,7 @@ export function SurveyMap(props: Props) {
     const m = map.current;
     if (!m) return;
     return mountBackground(L, m, base, setTiles, {
-      aerial: '/assets/beersheba-ortho-2015.jpg', satellite: '/assets/negev-s2-20261122.jpg',
+      aerial: '/assets/beersheba-ortho-2015.jpg', satellite: '/assets/negev-s2-20261122.jpg', farm: '/assets/farm-s2-20261122.jpg',
     }, setCredit);
   }, [base, props.online, reload]);
   useEffect(() => {
@@ -536,7 +536,9 @@ export function SurveyMap(props: Props) {
           {isDemo && <span>נתוני חווה לדוגמה · </span>}
           {base === 'satellite' ? (
             <span dir="auto">
-              לוויין: EOxCloudless (EOX){' '}
+              {credit.includes('Sentinel data 2026')
+                ? credit.includes('EOxCloudless') ? 'לוויין: Sentinel-2 22.11.2026 · EOX' : 'לוויין: Copernicus Sentinel-2, 22.11.2026'
+                : 'לוויין: EOxCloudless (EOX)'}{' '}
               <button type="button" className="farm-sources-toggle" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((v) => !v)}>
                 מקורות
               </button>
