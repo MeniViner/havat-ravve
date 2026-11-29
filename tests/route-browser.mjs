@@ -46,11 +46,39 @@ const shotDir = existsSync('/downloads') ? '/downloads' : tmpdir();
 const shot = (name) => page.screenshot({ path: path.join(shotDir, 'qa-' + name + '.png') });
 
 
+
+const trailPixels = () => page.evaluate(() => [...document.querySelectorAll('.leaflet-container canvas')].reduce((n, c) => {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = Math.abs(d[i] - 55) < 8 && Math.abs(d[i + 1] - 121) < 8 && Math.abs(d[i + 2] - 87) < 8;
+    const v = Math.abs(d[i] - 166) < 8 && Math.abs(d[i + 1] - 106) < 8 && Math.abs(d[i + 2] - 50) < 8;
+    if ((g || v) && d[i + 3] > 200) n++;
+  }
+  return n;
+}, 0));
 const select = (label, value) => page.getByLabel(label, { exact: true }).selectOption({ label: value });
 const status = () => page.locator('.fm-route-result, .fm-route-none').first().innerText();
 for (const persona of ['owner', 'staff']) {
   await page.goto(origin + '/app/farm/map?example=' + persona);
   await page.locator('.survey-place-button').first().waitFor();
+  await page.waitForTimeout(400);
+  assert.ok((await trailPixels()) < 30, persona + ': trail network hidden by default');
+  if (persona === 'owner') {
+    await button('שכבות המפה').click();
+    await page.getByText('שבילי הליכה').click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+    assert.ok((await trailPixels()) > 200, 'admin can show the trail network');
+    await shot('55-network-admin-on');
+    await button('שכבות המפה').click();
+    await page.getByText('שבילי הליכה').click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(300);
+  } else {
+    await button('שכבות המפה').click();
+    assert.equal(await page.getByText('שבילי הליכה').count(), 0, 'staff has no trail network toggle');
+    await page.keyboard.press('Escape');
+  }
   await button('מסלול בחווה').click();
   await page.getByRole('radio', { name: 'הליכה', exact: true }).check();
   await select('מוצא', 'ליד הכניסה');
@@ -59,7 +87,7 @@ for (const persona of ['owner', 'staff']) {
   assert.match(ok, /מ׳|ק״מ/, 'walk route shows a distance');
   await page.waitForTimeout(400);
   if (persona === 'owner') await shot('40-route-panel-owner');
-  await page.getByRole('button', { name: 'הצגה במפה', exact: true }).click();
+  await page.getByRole('button', { name: 'מיקוד במסלול', exact: true }).click();
   await page.waitForTimeout(500);
   const blue = await page.evaluate(() => [...document.querySelectorAll('.leaflet-container canvas')].reduce((n, c) => {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -103,7 +131,7 @@ await page.locator('.fm-route-result').waitFor();
 assert.match(await page.locator('.fm-route-result').innerText(), /לא נבדק ולא נכלל/, 'access gap reported separately');
 await page.waitForTimeout(300);
 await shot('44-route-from-my-location');
-await page.getByRole('button', { name: 'הצגה במפה', exact: true }).click();
+await page.getByRole('button', { name: 'מיקוד במסלול', exact: true }).click();
 await page.waitForTimeout(500);
 await shot('45-route-from-my-location-map');
 await ctx.setGeolocation({ latitude: 31.2433, longitude: 34.7345, accuracy: 10 });

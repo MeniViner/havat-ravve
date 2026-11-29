@@ -132,7 +132,7 @@ for (const base of ['מפת דרכים', 'לוויין', 'תצלום אוויר'
 await button('מסלול בחווה').click();
 await page.getByLabel('מוצא', { exact: true }).selectOption({ label: 'ליד הכניסה' });
 await page.getByLabel('יעד', { exact: true }).selectOption({ label: 'חממה' });
-await page.getByRole('button', { name: 'הצגה במפה', exact: true }).click();
+await page.getByRole('button', { name: 'מיקוד במסלול', exact: true }).click();
 await page.waitForTimeout(600);
 const blue = await page.evaluate(() => [...document.querySelectorAll('.leaflet-container canvas')].reduce((n, c) => {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;

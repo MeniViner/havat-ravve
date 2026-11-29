@@ -268,7 +268,9 @@ try {
       await page.getByRole('heading', { name: 'מפת החווה' }).waitFor();
       await page.locator('.leaflet-container').waitFor();
       assert.equal(await button('עריכה למנהלים').count(), 0);
-      await searchFor('שביל החממה');
+      await find.fill('שביל החממה');
+      assert.equal(await page.getByRole('option').count(), 0, 'the trail network is not searchable for team roles');
+      await find.fill('');
       assert.equal(await button('עריכת השביל').count(), 0);
       const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
       const bar = await nav.boundingBox();

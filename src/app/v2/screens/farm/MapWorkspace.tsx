@@ -170,18 +170,17 @@ function RoutePanel(p: {
     m >= 1000 ? (m / 1000).toLocaleString('he-IL', { maximumFractionDigits: 1 }) + ' ק״מ' : Math.round(m / 5) * 5 + ' מ׳';
   return (
     <div className="fm-stack fm-route">
-      <div className="fm-mode" role="radiogroup" aria-label="דרך התנועה">
-        {(['walk', 'vehicle'] as RouteMode[]).map((m) => (
-          <label key={m} className={p.mode === m ? 'fm-mode-on' : ''}>
-            <input type="radio" name="fm-route-mode" aria-label={m === 'walk' ? 'הליכה' : 'רכב'} checked={p.mode === m} onChange={() => p.onMode(m)} />
-            {m === 'walk' ? 'הליכה' : 'רכב'}
-          </label>
-        ))}
-      </div>
+      <label className="fm-field">
+        <span>יעד</span>
+        <select aria-label="יעד" value={p.to} onChange={(e) => p.onTo(e.target.value)}>
+          <option value="">בחירת יעד</option>
+          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </label>
       <label className="fm-field">
         <span>מוצא</span>
         <select aria-label="מוצא" value={p.from} onChange={(e) => p.onFrom(e.target.value)}>
-          <option value="">בחירת מקום</option>
+          <option value="">בחירת מוצא</option>
           <option value={HERE}>המיקום שלי{p.here ? '' : ' (לא זמין עדיין)'}</option>
           {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
@@ -195,25 +194,26 @@ function RoutePanel(p: {
       <button type="button" className="fm-swap" onClick={p.onSwap} disabled={(!p.from && !p.to) || p.to === HERE || p.from === HERE}>
         החלפת מוצא ויעד
       </button>
-      <label className="fm-field">
-        <span>יעד</span>
-        <select aria-label="יעד" value={p.to} onChange={(e) => p.onTo(e.target.value)}>
-          <option value="">בחירת מקום</option>
-          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      </label>
+      <div className="fm-mode" role="radiogroup" aria-label="דרך התנועה">
+        {(['walk', 'vehicle'] as RouteMode[]).map((m) => (
+          <label key={m} className={p.mode === m ? 'fm-mode-on' : ''}>
+            <input type="radio" name="fm-route-mode" aria-label={m === 'walk' ? 'הליכה' : 'רכב'} checked={p.mode === m} onChange={() => p.onMode(m)} />
+            {m === 'walk' ? 'הליכה' : 'רכב'}
+          </label>
+        ))}
+      </div>
       {p.result?.ok ? (
         <div className="fm-route-result" role="status">
           <b>{length(p.result.meters)}</b>
           <small>
-            לאורך {p.result.trails.length ? p.result.trails.join(' ← ') : 'השבילים המאושרים'} · מרחק לאורך השביל, בלי הערכת זמן
+            מרחק לאורך שבילים מאושרים, בלי הערכת זמן
           </small>
           {p.result.startGap != null && (
             <small className="fm-route-gap">
               המסלול המאושר מתחיל בנקודה על השביל, במרחק כ־{Math.max(1, Math.round(p.result.startGap))} מ׳ ממיקומך. הקטע הזה (קו מקווקו) לא נבדק ולא נכלל במרחק: צריך להגיע אליו בעצמך.
             </small>
           )}
-          <button type="button" className="fm-btn" onClick={p.onShow}>הצגה במפה</button>
+          <button type="button" className="fm-btn" onClick={p.onShow}>מיקוד במסלול</button>
         </div>
       ) : p.result ? (
         <p className="fm-route-none" role="status">
@@ -221,7 +221,7 @@ function RoutePanel(p: {
           {p.result.reason === 'offtrail' && p.result.nearest != null && ' השביל הקרוב ביותר במרחק ' + Math.round(p.result.nearest) + ' מ׳.'}
         </p>
       ) : (
-        <p className="fm-muted">בוחרים מוצא ויעד. המסלול נבנה רק משבילים מאושרים ומחיבורים שנרשמו בשטח.</p>
+        <p className="fm-muted">בוחרים יעד, אחר כך מוצא (המיקום שלי או מקום אחר), ואז הליכה או רכב. על המפה יוצג רק המסלול שנבחר.</p>
       )}
       {(p.from || p.to || p.shown) && <button type="button" className="fm-swap" onClick={p.onClear}>ניקוי מסלול</button>}
     </div>
@@ -235,7 +235,9 @@ function PlaceDetails({
   onRoute,
   onEdit,
   onTrail,
+  showTrails,
 }: {
+  showTrails: boolean;
   place: Place;
   trails: DrawnTrail[];
   onFocus: () => void;
@@ -268,7 +270,7 @@ function PlaceDetails({
               </bdi>
             </div>
           </div>
-          {linked.length ? (
+          {!showTrails ? null : linked.length ? (
             <div>
               <small>שבילים שמתחברים למקום</small>
               {linked.map(({ trail }) => (
@@ -528,7 +530,6 @@ export function MapWorkspace(p: Props) {
   const [routeFrom, setRouteFrom] = useState('');
   const [routeTo, setRouteTo] = useState('');
   const [routeMode, setRouteMode] = useState<RouteMode>('walk');
-  const [routeShown, setRouteShown] = useState(false);
   const [bearing, setBearing] = useState(0);
   const [heading, setHeading] = useState<number | null>(null);
   const [compass, setCompass] = useState(false);
@@ -576,11 +577,14 @@ export function MapWorkspace(p: Props) {
   const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
     setTick(Date.now());
-    if (selection !== 'route' && !routeShown) return;
+    if (selection !== 'route' && !routeFrom) return;
     const id = window.setInterval(() => setTick(Date.now()), 3000);
     return () => window.clearInterval(id);
-  }, [selection, routeShown, p.here]);
-  const [layers, setLayers] = useState<MapUI['layers']>({});
+  }, [selection, routeFrom, p.here]);
+  // The trail network is routing data. It stays hidden unless an admin turns it on (or is editing).
+  const admin = !!p.onToggleEdit;
+  const [layers, setLayers] = useState<MapUI['layers']>({ walk: false, vehicle: false, unknown: false });
+  const shownLayers = p.editing ? { ...layers, walk: true, vehicle: true, unknown: true } : layers;
   const [base,setBase] = useState<Base>(() => {
     try {
       const saved = localStorage.getItem('farm-map-background');
@@ -644,7 +648,10 @@ export function MapWorkspace(p: Props) {
     () => (routeFrom && routeTo && !(routeFrom === HERE && !p.here) ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode, p.here, tick) : null),
     [p.places, p.trails, routeFrom, routeTo, routeMode, p.here, tick]
   );
-  const routePoints = routeShown && routeResult?.ok ? routeResult.points : undefined;
+  const shownRoute = routeResult?.ok ? routeResult : null;
+  const routeKey = shownRoute ? JSON.stringify([shownRoute.points, shownRoute.access ?? null]) : '';
+  const routePoints = useMemo(() => (shownRoute ? shownRoute.points : undefined), [routeKey]);
+  const routeAccess = useMemo(() => (shownRoute ? shownRoute.access : undefined), [routeKey]);
   const panel =
     selection === 'route' ? (
       <MapPanel title="מסלול בחווה" onClose={close}>
@@ -656,17 +663,16 @@ export function MapWorkspace(p: Props) {
           to={routeTo}
           mode={routeMode}
           result={routeResult}
-          shown={routeShown}
-          onFrom={(v) => { setRouteFrom(v); setRouteShown(false); }}
-          onTo={(v) => { setRouteTo(v); setRouteShown(false); }}
-          onMode={(v) => { setRouteMode(v); setRouteShown(false); }}
-          onSwap={() => { setRouteFrom(routeTo); setRouteTo(routeFrom); setRouteShown(false); }}
+          shown={!!routeResult?.ok}
+          onFrom={(v) => { setRouteFrom(v); }}
+          onTo={(v) => { setRouteTo(v); }}
+          onMode={(v) => { setRouteMode(v); }}
+          onSwap={() => { setRouteFrom(routeTo); setRouteTo(routeFrom); }}
           onShow={() => {
-            setRouteShown(true);
             if (routeResult?.ok) p.onFocus(routeResult.points);
             setSelection(null);
           }}
-          onClear={() => { setRouteShown(false); setRouteFrom(''); setRouteTo(''); }}
+          onClear={() => { setRouteFrom(''); setRouteTo(''); }}
         />
       </MapPanel>
     ) : selection === 'layers' ? (
@@ -687,7 +693,7 @@ export function MapWorkspace(p: Props) {
           ))}
         </div>
         {layerKeys
-          .filter((k) => k !== 'current' || p.editing)
+          .filter((k) => (k === 'current' ? p.editing : k === 'places' || admin))
           .map((k) => (
             <label className="fm-layer" key={k}>
               <span className={'fm-swatch fm-' + k} />
@@ -699,6 +705,7 @@ export function MapWorkspace(p: Props) {
               />
             </label>
           ))}
+        {admin && <small>שבילי הסקר הם נתוני ניווט. כברירת מחדל הם מוסתרים, ורק מנהלים יכולים להציג אותם.</small>}
         <small>{base === 'aerial' ? 'מפ״י · תצלום אוויר מ־2015 · כשני מטר לפיקסל' :
           base === 'satellite' ? 'צילום לוויין · כעשרה מטרים לפיקסל. שנת הצילום מופיעה בתחתית המפה.' :
           'מפת דרכים · OpenStreetMap'}</small>
@@ -708,12 +715,12 @@ export function MapWorkspace(p: Props) {
         <PlaceDetails
           key={place.id}
           place={place}
+          showTrails={admin}
           trails={p.trails}
           onFocus={() => p.onFocus([place])}
           onRoute={() => {
             setRouteTo(place.id);
             setRouteFrom(p.here && place.id !== '' ? HERE : '');
-            setRouteShown(false);
             setSelection('route');
           }}
           onTrail={(id) => pick({ kind: 'trail', id })}
@@ -772,9 +779,9 @@ export function MapWorkspace(p: Props) {
             onTrail: (id) => pick({ kind: 'trail', id }),
             panelOpen: !!panel,
             panelRef,
-            layers,
+            layers: shownLayers,
             route: routePoints,
-            routeAccess: routeShown && routeResult?.ok ? routeResult.access : undefined,
+            routeAccess,
             heading: compass && !locked ? heading : null,
             rotationLocked: locked,
             northToken,
@@ -784,7 +791,7 @@ export function MapWorkspace(p: Props) {
         </div>
         {!p.toolbar && (
           <>
-            <MapSearch places={p.places} trails={p.trails} onSelect={pick} />
+            <MapSearch places={p.places} trails={admin ? p.trails : []} onSelect={pick} />
               <button
                 className="fm-viewswitch"
                 title="שכבות המפה"
