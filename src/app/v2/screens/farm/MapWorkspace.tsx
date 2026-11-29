@@ -100,7 +100,7 @@ const LOC_ARROW = 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z';
 function LocateGlyph({ state }: { state: 'idle' | 'located' | 'compass' }) {
   const d = state === 'compass' ? LOC_ARROW : state === 'located' ? LOC_EXPLORE : LOC_DOT + LOC_HALO;
   return (
-    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" data-locate-state={state}>
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" data-locate-state={state}>
       <path d={d} fillRule="evenodd" />
     </svg>
   );

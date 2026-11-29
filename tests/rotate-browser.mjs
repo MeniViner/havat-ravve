@@ -93,6 +93,8 @@ for (const persona of ['owner', 'staff']) {
   await page.getByRole('button', { name: 'המיקום שלי', exact: true }).click();
   await page.waitForTimeout(800);
   assert.equal(await locState(), 'located', 'locate icon located after first tap');
+  const sz = await page.evaluate(() => ['.fm-locate', '.fm-fit', '[aria-label="שכבות המפה"]'].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
+  assert.ok(sz[0][0] >= 44 && sz[0][0] <= sz[1][0] + 4 && sz[0][0] === sz[0][1], 'locate button is hit-area sized and no bigger than the other controls ' + JSON.stringify(sz));
   if (persona === 'owner') await shot('62-locate-icon-located');
   await page.getByRole('button', { name: 'המיקום שלי', exact: true }).click();
   await page.waitForTimeout(300);

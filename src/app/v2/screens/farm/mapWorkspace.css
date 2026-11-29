@@ -736,8 +736,8 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-rail{background:none;border:0;box-shadow:none;padding:0;gap:12px;justify-items:center}
 .fm-rail button+button{border-top:0}
 .fm-rail .fm-icon{border:1px solid var(--fm-line);box-shadow:0 2px 8px rgba(26,40,31,.22),0 1px 2px rgba(26,40,31,.18);background:var(--fm-paper)}
-.fm-rail .fm-locate{width:52px;min-width:52px;height:52px;min-height:52px;border-radius:16px}
-.fm-rail .fm-fit{width:42px;min-width:42px;height:42px;min-height:42px;border-radius:12px}
+.fm-rail .fm-locate{width:44px;min-width:44px;height:44px;min-height:44px;border-radius:12px}
+.fm-rail .fm-fit{width:44px;min-width:44px;height:44px;min-height:44px;border-radius:12px}
 .fm-directions{position:absolute;z-index:3;top:132px;inset-inline-end:12px;width:40px;height:40px;padding:0;display:grid;place-items:center;color:var(--fm-ink);background:var(--fm-paper);border:1px solid var(--fm-line);border-radius:10px;box-shadow:var(--fm-shadow);cursor:pointer}
 .fm-directions[aria-expanded='true']{background:var(--fm-soft)}
 @media(max-width:760px){.fm-with-panel .fm-rail{top:184px}.fm-with-dock.fm-with-panel .fm-rail{top:218px}}
