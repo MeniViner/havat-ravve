@@ -484,16 +484,17 @@ export function MapWorkspace(p: Props) {
     selection === 'layers' ? (
       <MapPanel title="שכבות המפה" onClose={close}>
         <div className="fm-base" role="radiogroup" aria-label="רקע המפה">
-          <small>רקע המפה</small>
           {(['osm', 'aerial', 'satellite'] as Base[]).map((b) => (
-            <label className="fm-layer" key={b}>
-              {baseNames[b]}
+            <label className={'fm-tile' + (base === b ? ' fm-tile-on' : '')} key={b}>
               <input
                 type="radio"
                 name="fm-base"
+                aria-label={baseNames[b]}
                 checked={base === b}
                 onChange={() => chooseBase(b)}
               />
+              <span className={'fm-tile-img fm-tile-' + b} aria-hidden="true" />
+              <span className="fm-tile-name">{baseNames[b]}</span>
             </label>
           ))}
         </div>
