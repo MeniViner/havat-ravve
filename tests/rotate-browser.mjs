@@ -151,7 +151,15 @@ for (const persona of ['owner', 'staff']) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.waitForTimeout(1500);
     assert.equal(await locState(), 'idle', 'hand turn while following: inactive dark dot');
-    const p0 = await place();
+    // Wait for the rotation inertia to finish: three equal samples 250 ms apart, so the later shift is measured against a still map.
+    let p0 = await place(), still = 0;
+    for (let i = 0; i < 40 && still < 3; i++) {
+      await page.waitForTimeout(250);
+      const q = await place();
+      still = Math.abs(q.x - p0.x) + Math.abs(q.y - p0.y) < 0.5 ? still + 1 : 0;
+      p0 = q;
+    }
+    assert.ok(still >= 3, 'the map settles after a hand turn');
     await page.evaluate(() => { window.__dLat = 0.0006; });
     await page.waitForTimeout(1500);
     const p1 = await place();
