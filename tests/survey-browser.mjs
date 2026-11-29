@@ -290,3 +290,6 @@ try {
 } finally {
   await browser.close();
 }
+
+// Route panel checks run in the same CI job (separate browser).
+await import('./route-browser.mjs');
