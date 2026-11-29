@@ -91,15 +91,17 @@ function Glyph({ kind, size = 22 }: { kind: 'layers' | 'fit' | 'target' | 'trail
   );
 }
 
-// Locate icons follow Google's Material "my_location" / "navigation" shapes (Apache-2.0, Google LLC).
-const LOC_RING = 'M20.94 11c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z';
-const LOC_DOT = 'M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4z';
+// Locate icons follow Google Maps for Android 25.39+: blue dot when the map is off your position, compass when centered on you.
+// Shapes: Material "explore" and "navigation" (Apache-2.0, Google LLC).
+const LOC_DOT = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z';
+const LOC_HALO = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16z';
+const LOC_EXPLORE = 'M12 10.9c-.61 0-1.1.49-1.1 1.1s.49 1.1 1.1 1.1c.61 0 1.1-.49 1.1-1.1s-.49-1.1-1.1-1.1zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm2.19 12.19L6 18l3.81-8.19L18 6l-3.81 8.19z';
 const LOC_ARROW = 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z';
 function LocateGlyph({ state }: { state: 'idle' | 'located' | 'compass' }) {
-  const d = state === 'compass' ? LOC_ARROW : state === 'located' ? LOC_RING + LOC_DOT : LOC_RING;
+  const d = state === 'compass' ? LOC_ARROW : state === 'located' ? LOC_EXPLORE : LOC_DOT + LOC_HALO;
   return (
-    <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" data-locate-state={state}>
-      <path d={d} />
+    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" data-locate-state={state}>
+      <path d={d} fillRule="evenodd" />
     </svg>
   );
 }
