@@ -87,8 +87,13 @@ for (const persona of ['owner', 'staff']) {
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.fm-north').count(), 0, 'north button resets bearing');
   // compass mode: first locate click -> location, second -> heading-up from sensor events
+  const locState = () => page.locator('.fm-locate svg').getAttribute('data-locate-state');
+  assert.equal(await locState(), 'idle', 'locate icon idle before first tap');
+  if (persona === 'owner') await shot('61-locate-icon-idle');
   await page.getByRole('button', { name: 'המיקום שלי', exact: true }).click();
   await page.waitForTimeout(800);
+  assert.equal(await locState(), 'located', 'locate icon located after first tap');
+  if (persona === 'owner') await shot('62-locate-icon-located');
   await page.getByRole('button', { name: 'המיקום שלי', exact: true }).click();
   await page.waitForTimeout(300);
   assert.equal(await page.getByRole('button', { name: 'המיקום שלי', exact: true }).getAttribute('aria-pressed'), 'true', 'compass mode on');
@@ -97,6 +102,7 @@ for (const persona of ['owner', 'staff']) {
   await page.waitForTimeout(1200);
   const b2 = await bearingOf();
   assert.ok(angDiff(b2, -60) < 8, 'map turns so heading 60 is up (bearing ' + b2 + ')');
+  assert.equal(await locState(), 'compass', 'locate icon is the arrow in compass mode');
   if (persona === 'owner') await shot('51-compass-heading-up');
   await page.getByRole('button', { name: 'המיקום שלי', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: 'המיקום שלי', exact: true }).getAttribute('aria-pressed'), 'false', 'compass mode off on third tap');
