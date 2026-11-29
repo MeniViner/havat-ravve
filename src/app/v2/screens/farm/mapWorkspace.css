@@ -711,3 +711,8 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-dock bdi{font-variant-numeric:tabular-nums}
 @media(max-width:760px){.fm-brand strong{display:none}.fm-brand h1{display:block;white-space:nowrap}.fm-actions{gap:4px}.fm-location-prompt{max-width:none}}
 @media(max-width:370px){.fm-brand>div{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+
+.fm-viewswitch{position:absolute;z-index:3;top:68px;inset-inline-end:12px;width:40px;height:40px;padding:0;display:grid;place-items:center;
+ color:var(--fm-ink);background:var(--fm-paper);border:1px solid var(--fm-line);border-radius:10px;box-shadow:var(--fm-shadow);cursor:pointer}
+.fm-viewswitch[aria-expanded='true']{background:var(--fm-soft);color:var(--fm-pine)}
+@media(max-width:760px){.fm-with-panel .fm-rail{top:116px}.fm-with-dock.fm-with-panel .fm-rail{top:150px}}

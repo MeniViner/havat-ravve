@@ -55,24 +55,24 @@ const layerNames: Record<Layer, [string, string]> = {
   unknown: ['שבילים ללא התאמה מאושרת', 'התאמה טרם אושרה'],
   current: ['הסקר הנוכחי', 'הסקר הנוכחי'],
 };
-function Glyph({ kind }: { kind: 'layers' | 'fit' | 'target' | 'trail' | 'map' }) {
+function Glyph({ kind, size = 22 }: { kind: 'layers' | 'fit' | 'target' | 'trail' | 'map'; size?: number }) {
   const paths = {
     layers: 'm3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
     fit: 'M8 4H4v4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4',
     target:
-      'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
+      'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M13.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z',
     trail: 'M5 19c0-6 13-2 13-8 0-4-10-1-10-5 M7 3l2 3-2 2',
     map: 'm3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
   };
   return (
     <svg
       aria-hidden="true"
-      width="21"
-      height="21"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.9"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
@@ -569,6 +569,21 @@ export function MapWorkspace(p: Props) {
         {!p.toolbar && (
           <>
             <MapSearch places={p.places} trails={p.trails} onSelect={pick} />
+              <button
+                className="fm-viewswitch"
+                title="שכבות המפה"
+                aria-label="שכבות המפה"
+                aria-expanded={selection === 'layers'}
+                onClick={(e) => {
+                  if (selection === 'layers') close();
+                  else {
+                    returnFocus.current = e.currentTarget;
+                    setSelection('layers');
+                  }
+                }}
+              >
+                <Glyph kind="layers" size={19} />
+              </button>
             <div className="fm-rail">
               {p.onLocate && (
                 <button
@@ -588,21 +603,6 @@ export function MapWorkspace(p: Props) {
               >
                 <Glyph kind="fit" />
               </button>
-              <button
-                className="fm-icon"
-                title="שכבות המפה"
-                aria-label="שכבות המפה"
-                aria-expanded={selection === 'layers'}
-                onClick={(e) => {
-                  if (selection === 'layers') close();
-                  else {
-                    returnFocus.current = e.currentTarget;
-                    setSelection('layers');
-                  }
-                }}
-              >
-                <Glyph kind="layers" />
-              </button>
               {p.onToggleEdit && (
                 <button
                   className={'fm-icon' + (p.editing ? ' fm-icon-active' : '')}
@@ -620,14 +620,6 @@ export function MapWorkspace(p: Props) {
                 <Icon name="sliders" size={17} />
                 כלי עריכה
               </button>
-            )}
-            {!panel && !p.dock && !p.editing && hint && (p.onLocationDetails || p.onLocate) && (
-              <div className="fm-location fm-location-prompt">
-                <button type="button" onClick={() => {dismissHint(); run(p.onLocationDetails || p.onLocate);}}>
-                  <Glyph kind="target" /> הצגת המיקום שלי
-                </button>
-                <button type="button" aria-label="אחר כך" onClick={dismissHint}><Icon name="close" size={16}/></button>
-              </div>
             )}
           </>
         )}
