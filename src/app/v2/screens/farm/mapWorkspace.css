@@ -765,3 +765,12 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-north{position:absolute;z-index:6;top:180px;inset-inline-end:12px;width:42px;height:42px;border-radius:50%;border:1px solid var(--fm-line);background:var(--fm-paper);box-shadow:0 2px 8px rgba(26,40,31,.22);display:grid;place-items:center;padding:0}
 .fm-compass-note{position:absolute;z-index:6;left:12px;right:12px;bottom:64px;margin:0;padding:8px 12px;border-radius:12px;background:var(--fm-paper);border:1px solid var(--fm-line);font-size:13px;text-align:center}
 .fm-locate[aria-pressed='true']{background:#1f5fbf;color:#fff}
+.fm-with-panel .fm-north{display:none}
+@media (max-height: 570px) and (max-width: 760px) {
+  .fm-viewport .fm-rail,
+  .fm-viewport.fm-with-panel .fm-rail,
+  .fm-viewport.fm-with-dock.fm-with-panel .fm-rail {
+    top: 112px;
+    inset-inline-end: 64px;
+  }
+}

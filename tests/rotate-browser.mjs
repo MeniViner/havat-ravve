@@ -1,6 +1,8 @@
 // Route panel browser test and captures (demo data only).
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 const origin = process.env.SURVEY_WEB_ORIGIN || 'http://127.0.0.1:62276';
@@ -40,7 +42,8 @@ await ctx.route('**/*',async route => {
 const page = await ctx.newPage();
 page.setDefaultTimeout(8000);
 const button = (name) => page.getByRole('button', { name, exact: true });
-const shot = (name) => page.screenshot({ path: '/downloads/qa-' + name + '.png' });
+const shotDir = existsSync('/downloads') ? '/downloads' : tmpdir();
+const shot = (name) => page.screenshot({ path: path.join(shotDir, 'qa-' + name + '.png') });
 
 
 
@@ -156,4 +159,15 @@ await page.getByRole('button', { name: 'מפה', exact: true }).first().click();
 await page.locator('.survey-place-button').first().waitFor();
 assert.deepEqual(errors, [], 'no page errors: ' + errors.join(' | ').slice(0, 300));
 console.log('PASS rotation regressions and edit lock');
+
+// Landscape phone: layers, directions and the locate/fit rail must not overlap
+await page.setViewportSize({ width: 740, height: 390 });
+await page.goto(origin + '/app/farm/map?example=owner');
+await page.locator('.survey-place-button').first().waitFor();
+const boxes = await page.evaluate(() => ['[aria-label="שכבות המפה"]', '[aria-label="מסלול בחווה"]', '.fm-locate', '.fm-fit'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }));
+for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+  const [a, b] = [boxes[i], boxes[j]];
+  assert.ok(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], 'controls overlap in landscape: ' + i + ',' + j);
+}
+console.log('PASS landscape controls');
 await browser.close();

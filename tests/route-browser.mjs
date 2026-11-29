@@ -1,6 +1,8 @@
 // Route panel browser test and captures (demo data only).
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 const origin = process.env.SURVEY_WEB_ORIGIN || 'http://127.0.0.1:62276';
@@ -40,7 +42,8 @@ await ctx.route('**/*',async route => {
 const page = await ctx.newPage();
 page.setDefaultTimeout(8000);
 const button = (name) => page.getByRole('button', { name, exact: true });
-const shot = (name) => page.screenshot({ path: '/downloads/qa-' + name + '.png' });
+const shotDir = existsSync('/downloads') ? '/downloads' : tmpdir();
+const shot = (name) => page.screenshot({ path: path.join(shotDir, 'qa-' + name + '.png') });
 
 
 const select = (label, value) => page.getByLabel(label, { exact: true }).selectOption({ label: value });

@@ -567,6 +567,7 @@ export function MapWorkspace(p: Props) {
       stopCompass.current = started.stop;
       setCompass(true);
       setSelection(null);
+      p.onLocate?.();
       return;
     }
     setLocateStep(1);
@@ -650,7 +651,7 @@ export function MapWorkspace(p: Props) {
         <RoutePanel
           places={p.places}
           here={p.here}
-          onLocate={p.onLocate}
+          onLocate={p.onLocate ? () => run(p.onLocate) : undefined}
           from={routeFrom}
           to={routeTo}
           mode={routeMode}
