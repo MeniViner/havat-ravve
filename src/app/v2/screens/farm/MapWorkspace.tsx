@@ -392,6 +392,7 @@ function MapSearch({
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
+  const withTrails = trails.length > 0;
   const results = [
     ...places.map((p) => ({ id: p.id, name: p.name, kind: 'place' as const })),
     ...trails.map(({ trail }) => ({ id: trail.id, name: trail.name, kind: 'trail' as const })),
@@ -439,9 +440,9 @@ function MapSearch({
           aria-controls={resultsId}
           aria-expanded={open}
           aria-activedescendant={open && active >= 0 ? resultsId + '-' + active : undefined}
-          aria-label="חיפוש מקום או שביל בחווה"
+          aria-label={withTrails ? 'חיפוש מקום או שביל בחווה' : 'חיפוש מקום בחווה'}
           autoComplete="off"
-          placeholder="חיפוש מקום או שביל בחווה"
+          placeholder={withTrails ? 'חיפוש מקום או שביל בחווה' : 'חיפוש מקום בחווה'}
           value={query}
           onClick={() => setOpen(true)}
           onChange={(e) => {
@@ -516,7 +517,7 @@ function MapSearch({
           ))}
           {!results.length && (
             <p className="fm-muted">
-              {query.trim() ? 'לא נמצאו מקומות או שבילים בשם הזה.' : 'עדיין אין מקומות או שבילים להצגה.'}
+              {query.trim() ? withTrails ? 'לא נמצאו מקומות או שבילים בשם הזה.' : 'לא נמצא מקום בשם הזה.' : withTrails ? 'עדיין אין מקומות או שבילים להצגה.' : 'עדיין אין מקומות להצגה.'}
             </p>
           )}
         </div>
@@ -584,6 +585,7 @@ export function MapWorkspace(p: Props) {
   // The trail network is routing data. It stays hidden unless an admin turns it on (or is editing).
   const admin = !!p.onToggleEdit;
   const [layers, setLayers] = useState<MapUI['layers']>({ walk: false, vehicle: false, unknown: false });
+  const trailsOn = layers.walk === true || layers.vehicle === true || layers.unknown === true;
   const shownLayers = p.editing ? { ...layers, walk: true, vehicle: true, unknown: true } : layers;
   const [base,setBase] = useState<Base>(() => {
     try {
@@ -791,7 +793,7 @@ export function MapWorkspace(p: Props) {
         </div>
         {!p.toolbar && (
           <>
-            <MapSearch places={p.places} trails={admin ? p.trails : []} onSelect={pick} />
+            <MapSearch places={p.places} trails={admin && (p.editing || trailsOn) ? p.trails : []} onSelect={pick} />
               <button
                 className="fm-viewswitch"
                 title="שכבות המפה"

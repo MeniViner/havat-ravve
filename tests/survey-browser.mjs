@@ -76,7 +76,7 @@ try {
   page.on('pageerror', (e) => exceptions.push(e.message));
   await page.goto(origin + '/app/farm/map?example=owner');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const find = page.getByRole('combobox', { name: 'חיפוש מקום או שביל בחווה' });
+  const find = page.getByRole('combobox', { name: /חיפוש מקום/ });
   const heading = name => page.getByRole('heading', { name, exact: true });
   const editMode = async () => { await button('עריכה למנהלים').click(); };
   const add = async () => {

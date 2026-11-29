@@ -63,6 +63,7 @@ for (const persona of ['owner', 'staff']) {
   await page.locator('.survey-place-button').first().waitFor();
   await page.waitForTimeout(400);
   assert.ok((await trailPixels()) < 30, persona + ': trail network hidden by default');
+  assert.equal(await page.locator('.fm-search input').getAttribute('placeholder'), 'חיפוש מקום בחווה', persona + ': search is for places by default');
   if (persona === 'owner') {
     await button('שכבות המפה').click();
     await page.getByText('שבילי הליכה').click();
