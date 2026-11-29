@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as L from 'leaflet';
+import '@tomickigrzegorz/leaflet-rotate';
 import type { Place, PlaceIcon } from '../../../types';
 import { coordinate, quality, sections, type Fix, type Point, type Trail, type Vertex } from '../../../survey/model';
-import basemap from '../../../survey/basemap.json';
+import { MAP_SOURCES, mountBackground, arrangeMapLabels, type Base, type TileState } from '../../../survey/background';
 import { useDemo } from '../../../demo/store';
 import './survey-map-canvas.css';
+
+// leaflet-rotate 0.3.0 reads its `map` argument in Renderer.onAdd, but Leaflet 1.9.4's Canvas/SVG renderers
+// call Renderer.onAdd without one, which crashes. Give it the layer's map.
+const rendererOnAdd = L.Renderer.prototype.onAdd as (this: L.Renderer, map?: L.Map) => void;
+L.Renderer.prototype.onAdd = function (this: L.Renderer & { _map: L.Map }, map?: L.Map) {
+  return rendererOnAdd.call(this, map || this._map);
+} as typeof L.Renderer.prototype.onAdd;
 
 export type DrawnTrail = { trail: Trail; points: Vertex[] };
 export type MapCamera = Point & { zoom: number };
@@ -26,12 +34,22 @@ type Props = {
   sketch?: boolean;
   view: View | null;
   online: boolean;
-  demoBase?: 'terrain' | 'osm';
+  base?: Base;
   homeView?: MapCamera | null;
   onCameraChange?: (camera: MapCamera) => void;
   following?: boolean;
   onStopFollowing?: () => void;
   layers?: MapLayers;
+  route?: Point[];
+  routeAccess?: Point[];
+  heading?: number | null;
+  rotationLocked?: boolean;
+  northToken?: number;
+  onBearing?: (deg: number) => void;
+  /** The user turned the map by hand while compass mode was driving it. */
+  onManualRotate?: () => void;
+  /** The user dragged the map. */
+  onManualPan?: () => void;
   panelRef?: { current: HTMLElement | null };
   onPick: (p: Point) => void;
   onPlace: (id: string) => void;
@@ -157,7 +175,7 @@ function home(map: L.Map, props: Props) {
     map.fitBounds(L.latLngBounds(points), {
       paddingTopLeft: [side, Math.min(compact ? 115 : 155, size.y * 0.22)],
       paddingBottomRight: [side, Math.min(compact ? 125 : 140, size.y * 0.22)],
-      maxZoom: compact ? 18.4 : 18.9,
+      maxZoom: compact ? 17.9 : 18.1,
       animate: false,
     });
   } else if (props.live && ['fresh', 'weak'].includes(quality(props.live, props.clock)))
@@ -210,18 +228,27 @@ function scaleAt(map: L.Map) {
 export function SurveyMap(props: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
+  const locked = !!props.rotationLocked || !!props.selecting;
   const current = useRef(props);
   const initialized = useRef(false);
   const userMoved = useRef(false);
   const initializedHome = useRef<string | undefined>(undefined);
   current.current = props;
-  const [tiles, setTiles] = useState<'loading' | 'ok' | 'error'>('loading');
+  const base = props.base || 'aerial';
+  const [tiles, setTiles] = useState<TileState>('loading');
+  const [credit, setCredit] = useState(MAP_SOURCES[base].credit);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [reload, setReload] = useState(0);
-  const [illustrated, setIllustrated] = useState(false);
-  const showDemoTerrain = useDemo().on && props.demoBase !== 'osm';
+  const isDemo = useDemo().on;
   const [scale, setScale] = useState({ width: 0, label: '' });
   useEffect(() => {
     const m = L.map(el.current!, {
+      rotate: true,
+      touchRotate: true,
+      dragRotate: false,
+      shiftKeyRotate: false,
+      rotateControl: false,
+      bearing: 0,
       zoomControl: false,
       attributionControl: false,
       preferCanvas: true,
@@ -239,9 +266,18 @@ export function SurveyMap(props: Props) {
       setScale(scaleAt(m));
     };
     m.on('moveend zoomend resize', report);
+    m.on('rotate', () => current.current.onBearing?.(m.getBearing()));
+    // The plugin fires rotatestart only for a hand turn (two fingers past the threshold), never for the compass easing
+    // loop or a programmatic reset. A hand turn ends compass mode and following, so later fixes do not pull the map back.
+    m.on('rotatestart', () => {
+      userMoved.current = true;
+      current.current.onStopFollowing?.();
+      current.current.onManualRotate?.();
+    });
     m.on('dragstart', () => {
       userMoved.current = true;
       current.current.onStopFollowing?.();
+      current.current.onManualPan?.();
     });
     m.on('click', (e: L.LeafletMouseEvent) => {
       const state = current.current;
@@ -280,67 +316,52 @@ export function SurveyMap(props: Props) {
   }, []);
   useEffect(() => {
     const m = map.current;
-    if (!m || !showDemoTerrain) {
-      setIllustrated(false);
+    if (!m) return;
+    if (props.heading == null || locked) {
+      if (m.getHeadingUp()) m.stopHeadingUp();
       return;
     }
-    // This drawing belongs only to the published demo seed, at the design's exact bounds.
-    const bounds = L.latLngBounds(
-      [31.2436 - 2900 / 398000, 34.7283 - 900 / 340000],
-      [31.2436 + 900 / 398000, 34.7283 + 3500 / 340000]
-    );
-    const artwork = L.imageOverlay('/assets/farm-map-demo-terrain.svg', bounds, {
-      alt: 'תוואי שטח להמחשה',
-      interactive: false,
-    });
-    let failed = false;
-    const update = () => {
-      const visible = !failed && bounds.contains(m.getBounds());
-      if (visible && !m.hasLayer(artwork)) artwork.addTo(m);
-      if (!visible && m.hasLayer(artwork)) m.removeLayer(artwork);
-      setIllustrated(visible);
-    };
-    artwork.on('error', () => {
-      failed = true;
-      update();
-    });
-    m.on('moveend', update);
-    update();
-    return () => {
-      m.off('moveend', update);
-      m.removeLayer(artwork);
-      artwork.off();
-    };
-  }, [showDemoTerrain]);
+    m.setHeading(props.heading);
+  }, [props.heading, locked]);
+  useEffect(() => {
+    // Editing and point picking convert screen points to farm coordinates: keep the map north-up there.
+    const m = map.current;
+    if (!m) return;
+    m.options.touchRotate = !locked;
+    if (locked) {
+      if (m.getHeadingUp()) m.stopHeadingUp();
+      if (m.getBearing() !== 0) m.setBearing(0);
+    }
+  }, [locked]);
+  useEffect(() => {
+    if (props.northToken) map.current?.setBearing(0);
+  }, [props.northToken]);
   useEffect(() => {
     const m = map.current;
-    if (!m || !props.online || (illustrated && showDemoTerrain)) return;
-    setTiles('loading');
-    const layer = L.tileLayer(basemap.tiles, {
-      maxZoom: 21,
-      maxNativeZoom: 19,
-      updateWhenIdle: true,
-      keepBuffer: 1,
-      referrerPolicy: 'strict-origin-when-cross-origin',
-    });
-    const failed = new Set<HTMLElement>();
-    layer.on('tileload', () => {
-      if (!failed.size) setTiles('ok');
-    });
-    layer.on('tileerror', (event: L.TileErrorEvent) => {
-      failed.add(event.tile);
-      setTiles('error');
-    });
-    layer.on('tileunload', (event: L.TileEvent) => {
-      failed.delete(event.tile);
-    });
-    layer.on('load', () => setTiles(failed.size ? 'error' : 'ok'));
-    layer.addTo(m);
+    const route = props.route;
+    if (!m || !route || route.length < 2) return;
+    const group = L.layerGroup().addTo(m);
+    const line = route.map((p) => [p.lat, p.lng] as [number, number]);
+    L.polyline(line, { color: '#fff', weight: 10, opacity: 0.95, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    L.polyline(line, { color: '#1f5fbf', weight: 5.5, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    const end = (p: Point, fill: string) =>
+      L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1, interactive: false }).addTo(group);
+    const gap = props.routeAccess;
+    if (gap && gap.length === 2)
+      L.polyline(gap.map((p) => [p.lat, p.lng] as [number, number]), { color: '#5b5b5b', weight: 3, dashArray: '2 7', interactive: false, lineCap: 'round' }).addTo(group);
+    end(route[0], '#fff').setStyle({ color: '#1f5fbf' });
+    end(route[route.length - 1], '#1f5fbf');
     return () => {
-      m.removeLayer(layer);
-      layer.off();
+      group.remove();
     };
-  }, [props.online, illustrated, showDemoTerrain, reload]);
+  }, [props.route, props.routeAccess]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    return mountBackground(L, m, base, setTiles, {
+      aerial: '/assets/beersheba-ortho-2015.jpg', satellite: '/assets/negev-s2-20261122.jpg', farm: '/assets/farm-s2-20261122.jpg',
+    }, setCredit);
+  }, [base, props.online, reload]);
   useEffect(() => {
     const m = map.current;
     if (!m || userMoved.current) return;
@@ -405,7 +426,7 @@ export function SurveyMap(props: Props) {
         const text = document.createElement('span');
         text.textContent = name;
         L.marker(p, {
-          icon: L.divIcon({ className: 'survey-endpoint', html: text, iconSize: [42, 19], iconAnchor: [21, 25] }),
+          icon: L.divIcon({ className: 'survey-endpoint', html: text, iconSize: [42, 19], iconAnchor: name === 'סיום' ? [-4, -3] : [21, 25] }),
           interactive: false,
           keyboard: false,
         }).addTo(group);
@@ -483,6 +504,10 @@ export function SurveyMap(props: Props) {
         const shift = Math.max(0, bounds.left + 5 - x + half) - Math.max(0, x + half - bounds.right + 5);
         label.style.marginLeft = shift ? shift + 'px' : '';
       }
+      const entries = Array.from(labels, el => ({el,priority:!!el.closest('.chosen'),symbol:el.parentElement?.querySelector('.survey-pin-shape')}));
+      entries.sort((a,b) => Number(b.priority)-Number(a.priority));
+      const obstacles = Array.from(m.getContainer().querySelectorAll('.survey-endpoint'), el=>el.getBoundingClientRect());
+      arrangeMapLabels(entries, obstacles, bounds);
     };
     const id = requestAnimationFrame(fitLabels);
     m.on('moveend resize', fitLabels);
@@ -563,15 +588,17 @@ export function SurveyMap(props: Props) {
           −
         </button>
       </div>
-      {!(showDemoTerrain && illustrated) && (!props.online || tiles !== 'ok') && (
+      {tiles !== 'ok' && (
         <div className="survey-tile-status" role="status">
-          {!props.online ? (
-            'אין רשת · מפת הרקע אינה זמינה'
+          {tiles === 'outside' ? (
+            'אין כיסוי אווירי באזור הזה. אפשר לבחור לוויין או מפה.'
+          ) : !props.online ? (
+            'אין חיבור לרשת · חלק מהרקע חסר'
           ) : tiles === 'loading' ? (
             'טוען את מפת הרקע…'
           ) : (
             <>
-              חלק ממפת הרקע לא נטען{' '}
+              {tiles === 'partial' ? 'חלק מהרקע חסר' : 'הרקע באזור הזה לא נטען'}{' '}
               <button type="button" onClick={() => setReload((n) => n + 1)}>
                 ניסיון נוסף
               </button>
@@ -580,17 +607,30 @@ export function SurveyMap(props: Props) {
         </div>
       )}
       <div className="survey-map-credit">
-        {showDemoTerrain && illustrated ? (
-          <span>מפת הדגמה · תוואי שטח להמחשה</span>
-        ) : (
-          <a href={basemap.creditUrl} target="_blank" rel="noopener noreferrer" dir="ltr">
-            {basemap.credit}
-          </a>
-        )}
+        <span className="farm-source-credit">
+          {base === 'satellite' ? (
+            <span dir="auto">
+              {credit.includes('Sentinel data 2026')
+                ? credit.includes('EOxCloudless') ? 'לוויין: Sentinel-2 22.11.2026 · EOX' : 'לוויין: Sentinel-2, 22.11.2026'
+                : 'לוויין: EOxCloudless (EOX)'}{' '}
+              <button type="button" className="farm-sources-toggle" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((v) => !v)}>
+                מקורות
+              </button>
+            </span>
+          ) : (
+            <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          )}
+        </span>
         <span className="survey-distance" style={{ width: scale.width }} aria-label={'קנה מידה ' + scale.label}>
           {scale.label}
         </span>
       </div>
+      {sourcesOpen && base === 'satellite' && (
+        <div className="farm-sources-pop" role="dialog" aria-label="מקורות תצלום הלוויין">
+          <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          <button type="button" aria-label="סגירה" onClick={() => setSourcesOpen(false)}>×</button>
+        </div>
+      )}
     </div>
   );
 }

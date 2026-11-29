@@ -155,6 +155,7 @@ function TeamFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
         locationLabel={locationLabel}
         locationDetail={locationDetail}
         onLocate={locate}
+        here={hasFreshFix ? fix : null}
         onLocationDetails={() => setShowLocation(true)}
         onClosePanel={() => setShowLocation(false)}
         panel={
@@ -201,11 +202,19 @@ function TeamFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             online={online}
             view={view}
             layers={ui.layers}
+            route={ui.route}
+            routeAccess={ui.routeAccess}
+            heading={ui.heading}
+            rotationLocked={ui.rotationLocked}
+            northToken={ui.northToken}
+            onBearing={ui.onBearing}
+            onManualRotate={ui.onManualRotate}
+            onManualPan={ui.onManualPan}
             homeView={homeView}
             following={following && hasFreshFix}
             onStopFollowing={() => setFollowing(false)}
             panelRef={ui.panelRef}
-            demoBase={ui.demoBase}
+            base={ui.base}
             onPlace={ui.onPlace}
             onTrail={ui.onTrail}
             onPick={() => {}}

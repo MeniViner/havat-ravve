@@ -1,11 +1,49 @@
 // Phone-sized browser checks; deny external tile traffic during scripted map interaction.
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { build } from 'esbuild';
 import { chromium } from 'playwright';
 const origin = process.env.SURVEY_WEB_ORIGIN || 'http://127.0.0.1:62276';
+// The test-only entry supplies local personas to the real screens. It is never part of dist.
+const fixture = await build({
+  stdin: { resolveDir:process.cwd(),loader:'tsx',contents:`
+    import React from 'react'; import {createRoot} from 'react-dom/client';
+    import {V2Root} from './src/app/v2/App';
+    import {GuestRoot} from './src/app/v2/screens/guest';
+    import {setDemoAccess,setDemo,PERSONA_UID,demoDoc} from './src/app/demo/store';
+    import {settings} from './src/app/demo/data';
+    const query = new URLSearchParams(location.search), persona = query.get('example') || 'owner';
+    setDemoAccess('map-test-owner','owner');
+    setDemo({on:true,persona,scenario:query.get('scenario') || 'regular'});
+    const uid=PERSONA_UID[persona];
+    const profile=uid ? demoDoc('users/'+uid) : null;
+    const user=profile ? {uid,displayName:profile.displayName,email:profile.email} : null;
+    const Root = persona === 'guest' || persona === 'anon' ? GuestRoot : V2Root;
+    createRoot(document.getElementById('root')).render(<Root user={user} profile={profile} settings={settings}/>);
+  `},
+  bundle:true,write:false,outfile:'test-entry.js',jsx:'automatic',format:'iife',
+  define:{'process.env.NODE_ENV':'"production"'},external:['/assets/*'],logLevel:'silent',
+});
+const fixtureJS = fixture.outputFiles.find(file=>file.path.endsWith('.js')).text;
 const browser = await chromium.launch({ headless: true });
 try {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  await ctx.route('https://tile.openstreetmap.org/**', (r) => r.abort());
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers:'block' });
+  let missing = '', allowRoads = false;
+  const live = process.env.SURVEY_LIVE_BASEMAP === '1';
+  await ctx.route('**/*',async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      if (live && ['tile.openstreetmap.org','tiles.arcgis.com','tiles.maps.eox.at'].includes(url.hostname)) return route.continue();
+      if (allowRoads && url.hostname==='tile.openstreetmap.org' && missing !== url.pathname) {
+        return route.fulfill({path:'public/assets/beersheba-ortho-2015.jpg',contentType:'image/jpeg'});
+      }
+      return route.abort();
+    }
+    if(url.pathname==='/app.js') return route.fulfill({contentType:'text/javascript',body:fixtureJS});
+    const file = path.resolve('dist',url.pathname.startsWith('/app/') || url.pathname==='/app' ? 'app.html' : '.'+url.pathname);
+    if (!file.startsWith(path.resolve('dist')+path.sep)) return route.abort();
+    try {await route.fulfill({path:file});} catch {await route.fulfill({status:404,body:''});}
+  });
   await ctx.addInitScript(() => {
     let success, fail;
     Object.defineProperty(navigator, 'permissions', {
@@ -38,9 +76,9 @@ try {
   page.on('pageerror', (e) => exceptions.push(e.message));
   await page.goto(origin + '/app/farm/map?example=owner');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const find = page.getByRole('combobox', { name: 'חיפוש מקום או שביל בחווה' });
+  const find = page.getByRole('combobox', { name: /חיפוש מקום/ });
   const heading = name => page.getByRole('heading', { name, exact: true });
-  const editMode = async () => { await button('עריכת המפה').click(); };
+  const editMode = async () => { await button('עריכה למנהלים').click(); };
   const add = async () => {
     await page.getByRole('button', { name: /^הוספת מקום/ }).click();
     await button('בחירת נקודה במפה').click();
@@ -69,7 +107,52 @@ try {
   }
   await marker.click();
   await heading(placeName).waitFor();
-  await button('סגירה').click();
+  const switchBase = async (name) => {
+    await button('שכבות המפה').click();
+    await page.getByRole('radio', { name, exact: true }).click();
+    await button('סגירה').click();
+  };
+  const before = await marker.boundingBox();
+  for (const [key, label] of [['satellite','לוויין'],['osm','מפת דרכים'],['aerial','תצלום אוויר']]) {
+    await switchBase(label);
+    if (key !== 'osm') await page.waitForFunction(() => {
+      const image = document.querySelector('.regional-satellite');
+      return image?.complete && image.naturalWidth>0;
+    });
+    const after = await marker.boundingBox();
+    assert.ok(Math.abs(before.x-after.x)<1 && Math.abs(before.y-after.y)<1,'background switch preserves position and zoom');
+  }
+  await switchBase('מפת דרכים');
+  const status = page.locator('.survey-tile-status');
+  if (live) {
+    await status.waitFor({state:'hidden',timeout:45000});
+    const centerLoaded = await page.evaluate(() => {
+      const b = document.querySelector('.survey-map-canvas').getBoundingClientRect();
+      const x=b.left+b.width/2,y=b.top+b.height/2;
+      return [...document.querySelectorAll('img.leaflet-tile')].some(i => {
+        const r=i.getBoundingClientRect(); return i.naturalWidth===256 && r.left<=x && x<r.right && r.top<=y && y<r.bottom;
+      });
+    });
+    assert.ok(centerLoaded,'real road image decoded at viewport center');
+  } else {
+    await status.getByRole('button').waitFor();
+    missing = await page.evaluate(() => {
+      const b=document.querySelector('.survey-map-canvas').getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;
+      const tile=[...document.querySelectorAll('img.leaflet-tile')].find(i => {
+        const r=i.getBoundingClientRect();return r.left<=x && x<r.right && r.top<=y && y<r.bottom;
+      });
+      return new URL(tile.src).pathname;
+    });
+    allowRoads=true;
+    await status.getByRole('button').click();
+    await page.waitForFunction(()=>document.querySelector('.leaflet-tile[data-state="ok"]') && document.querySelector('.leaflet-tile[data-state="error"]'));
+    await status.getByText('הרקע באזור הזה לא נטען',{exact:false}).waitFor();
+    missing='';
+    await status.getByRole('button').click();
+    await status.waitFor({state:'hidden'});
+    allowRoads=false;
+  }
+  await switchBase('תצלום אוויר');
   await ctx.setOffline(true);
   await page.waitForFunction(() => !navigator.onLine);
   await ctx.setOffline(false);
@@ -184,13 +267,15 @@ try {
       await page.goto(origin + '/app/farm/map?example=' + role + '&scenario=' + day);
       await page.getByRole('heading', { name: 'מפת החווה' }).waitFor();
       await page.locator('.leaflet-container').waitFor();
-      assert.equal(await button('עריכת המפה').count(), 0);
-      await searchFor('שביל החממה');
+      assert.equal(await button('עריכה למנהלים').count(), 0);
+      await find.fill('שביל החממה');
+      assert.equal(await page.getByRole('option').count(), 0, 'the trail network is not searchable for team roles');
+      await find.fill('');
       assert.equal(await button('עריכת השביל').count(), 0);
       const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
-      const map = await nav.getByRole('button', { name: 'מפה', exact: true }).boundingBox();
       const bar = await nav.boundingBox();
-      assert.ok(Math.abs(map.x + map.width / 2 - bar.x - bar.width / 2) < 2);
+      const widths = await nav.locator('.k-nav__item').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+      for (const w of widths) assert.ok(Math.abs(w - bar.width / widths.length) < 1, 'nav buttons share the bar evenly');
     }
   }
   await page.goto(origin + '/app/farm/map?example=anon');
@@ -207,3 +292,7 @@ try {
 } finally {
   await browser.close();
 }
+
+// Route panel checks run in the same CI job (separate browser).
+await import('./route-browser.mjs');
+await import('./rotate-browser.mjs');
