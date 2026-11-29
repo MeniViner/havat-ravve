@@ -539,6 +539,21 @@ export function MapWorkspace(p: Props) {
     ) : (
       p.panel
     );
+  const [lift, setLift] = useState(0);
+  useEffect(() => {
+    const el = panelRef.current;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!el || !parent) {
+      setLift(0);
+      return;
+    }
+    const measure = () =>
+      setLift(getComputedStyle(el).bottom === '0px' ? Math.max(0, parent.clientHeight - el.offsetTop) : 0);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [!!panel]);
   return (
     <AppScreen className={'farm-map-workspace' + (p.toolbar ? ' map-home-framing' : '')} variant="plain">
       {p.toolbar ? (
@@ -608,6 +623,7 @@ export function MapWorkspace(p: Props) {
             {p.onToggleEdit && (
               <button
                 className={'fm-editpill' + (p.editing ? ' fm-icon-active' : '') + (p.dock ? ' fm-editpill-up' : '')}
+                style={lift ? {bottom: lift + 8} : undefined}
                 aria-label={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכה למנהלים'}
                 aria-pressed={!!p.editing}
                 onClick={() => run(p.onToggleEdit)}

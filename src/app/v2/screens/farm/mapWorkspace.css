@@ -727,8 +727,6 @@ html[data-theme='dark'] .farm-map-workspace {
 .fm-tile-satellite{background-image:url(/assets/farm-s2-20261122.jpg)}
 
 .fm-tile{font-size:12px}
-.fm-editpill{position:absolute;z-index:3;bottom:46px;inset-inline-end:12px;height:36px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--fm-ink);background:var(--fm-paper);border:1px solid var(--fm-line);border-radius:18px;box-shadow:var(--fm-shadow);cursor:pointer}
+.fm-editpill{position:absolute;z-index:3;bottom:46px;right:12px;left:auto;inset-inline-end:auto;height:36px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;font-weight:600;color:var(--fm-ink);background:var(--fm-paper);border:1px solid var(--fm-line);border-radius:18px;box-shadow:var(--fm-shadow);cursor:pointer}
 .fm-editpill-up{bottom:96px}
 .fm-editpill.fm-icon-active{background:var(--fm-soft)}
-.fm-editpill.fm-icon-active{bottom:auto;top:226px}
-.fm-with-panel .fm-editpill.fm-icon-active{top:226px}
