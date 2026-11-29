@@ -88,6 +88,21 @@ for (const persona of ['owner', 'staff']) {
   assert.match(ok, /מ׳|ק״מ/, 'walk route shows a distance');
   await page.waitForTimeout(400);
   if (persona === 'owner') await shot('40-route-panel-owner');
+  // swap: really exchanges origin and destination and recomputes; swapping twice returns
+  const swapBtn = page.getByRole('button', { name: 'החלפת מוצא ויעד', exact: true });
+  const val = async (l) => page.getByLabel(l, { exact: true }).inputValue();
+  const [f0, t0] = [await val('מוצא'), await val('יעד')];
+  await swapBtn.click();
+  assert.equal(await val('מוצא'), t0, 'swap: origin is the old destination');
+  assert.equal(await val('יעד'), f0, 'swap: destination is the old origin');
+  assert.match(await status(), /מ׳|ק״מ/, 'swap: route recomputed');
+  await swapBtn.click();
+  assert.equal(await val('מוצא'), f0, 'swap twice restores origin');
+  assert.equal(await val('יעד'), t0, 'swap twice restores destination');
+  const modeBox = await page.getByRole('radio', { name: 'רכב', exact: true }).evaluate((el) => getComputedStyle(el.closest('label')).outlineStyle);
+  await page.getByRole('radio', { name: 'רכב', exact: true }).click({ force: true });
+  assert.equal(await page.getByRole('radio', { name: 'רכב', exact: true }).evaluate((el) => getComputedStyle(el.closest('label')).outlineStyle), modeBox, 'tapping a mode shows no focus outline');
+  await page.getByRole('radio', { name: 'הליכה', exact: true }).click({ force: true });
   await page.getByRole('button', { name: 'מיקוד במסלול', exact: true }).click();
   await page.waitForTimeout(500);
   const blue = await page.evaluate(() => [...document.querySelectorAll('.leaflet-container canvas')].reduce((n, c) => {
@@ -132,6 +147,11 @@ await page.locator('.fm-route-result').waitFor();
 assert.match(await page.locator('.fm-route-result').innerText(), /לא נבדק ולא נכלל/, 'access gap reported separately');
 await page.waitForTimeout(300);
 await shot('44-route-from-my-location');
+assert.equal(await page.getByRole('button', { name: 'החלפת מוצא ויעד', exact: true }).isDisabled(), true, 'my location is origin-only: swap is off');
+assert.match(await page.locator('.fm-od-note').innerText(), /רק כמוצא/, 'the reason is visible');
+await page.getByLabel('מוצא', { exact: true }).selectOption('');
+assert.equal(await page.getByRole('button', { name: 'החלפת מוצא ויעד', exact: true }).isDisabled(), false, 'swap works again once my location is not the origin');
+await page.getByLabel('מוצא', { exact: true }).selectOption('here');
 await page.getByRole('button', { name: 'מיקוד במסלול', exact: true }).click();
 await page.waitForTimeout(500);
 await shot('45-route-from-my-location-map');
@@ -145,4 +165,43 @@ await page.getByRole('radio', { name: 'רכב', exact: true }).check();
 await page.locator('.fm-route-none').waitFor();
 assert.match(await page.locator('.fm-route-none').innerText(), /לנסיעה אי אפשר להתחיל/, 'vehicle never starts from GPS');
 console.log('PASS my-location route');
+
+// Keyboard: a text field with focus AND a viewport that lost height. Navigation hides, controls stay put.
+await page.goto(origin + '/app/farm/map?example=owner');
+await page.locator('.survey-place-button').first().waitFor();
+const probe = () => page.evaluate(() => {
+  const r = (q) => { const b = document.querySelector(q)?.getBoundingClientRect(); return b ? [Math.round(b.left), Math.round(b.top)] : null; };
+  const nav = document.querySelector('.k-nav');
+  return { kb: document.documentElement.getAttribute('data-map-kb'), navVisible: nav ? getComputedStyle(nav).visibility : 'none', locate: r('.fm-locate'), fit: r('.fm-fit'), layers: r('[aria-label="שכבות המפה"]'), search: r('.fm-search') };
+});
+const base = await probe();
+assert.equal(base.kb, null, 'no keyboard state at rest');
+assert.equal(base.navVisible, 'visible', 'navigation visible at rest');
+const field = page.getByPlaceholder('חיפוש מקום בחווה');
+await field.focus();
+await page.waitForTimeout(200);
+assert.equal((await probe()).kb, null, 'focus alone (hardware keyboard) is not a keyboard');
+await page.setViewportSize({ width: 390, height: 520 }); // software keyboard takes the bottom
+await page.waitForTimeout(300);
+const open = await probe();
+assert.equal(open.kb, 'open', 'focused field + lost height = keyboard open');
+assert.equal(open.navVisible, 'hidden', 'navigation hidden while the keyboard is open');
+for (const k of ['locate', 'fit', 'layers', 'search']) assert.deepEqual(open[k], base[k], k + ' stays at its original position');
+await shot('66-keyboard-open-nav-hidden');
+await field.blur();
+await page.waitForTimeout(300);
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(300);
+const closed = await probe();
+assert.equal(closed.kb, null, 'closed after blur');
+assert.equal(closed.navVisible, 'visible', 'navigation restored');
+for (const k of ['locate', 'fit', 'layers', 'search']) assert.deepEqual(closed[k], base[k], k + ' restored');
+// resizing without a focused field (rotation, browser bar) is never a keyboard
+await page.setViewportSize({ width: 740, height: 390 });
+await page.waitForTimeout(300);
+assert.equal((await probe()).kb, null, 'rotation is not a keyboard');
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(300);
+assert.equal((await probe()).navVisible, 'visible', 'back in portrait');
+console.log('PASS map keyboard');
 await browser.close();

@@ -8,6 +8,7 @@ import { startCompass } from '../../../survey/compass';
 import { findRoute, HERE, SNAP_METERS, type Here, type RouteMode } from '../../../survey/route';
 import type { Base } from '../../../survey/background';
 import './mapWorkspace.css';
+import { useMapKeyboard } from './mapKeyboard';
 
 type Layer = 'places' | 'walk' | 'vehicle' | 'unknown' | 'current';
 type Selection = { kind: 'place' | 'trail'; id: string };
@@ -186,30 +187,40 @@ function RoutePanel(p: {
     m >= 1000 ? (m / 1000).toLocaleString('he-IL', { maximumFractionDigits: 1 }) + ' ק״מ' : Math.round(m / 5) * 5 + ' מ׳';
   return (
     <div className="fm-stack fm-route">
-      <label className="fm-field">
-        <span>יעד</span>
-        <select aria-label="יעד" value={p.to} onChange={(e) => p.onTo(e.target.value)}>
-          <option value="">בחירת יעד</option>
-          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      </label>
-      <label className="fm-field">
-        <span>מוצא</span>
-        <select aria-label="מוצא" value={p.from} onChange={(e) => p.onFrom(e.target.value)}>
-          <option value="">בחירת מוצא</option>
-          <option value={HERE}>המיקום שלי{p.here ? '' : ' (לא זמין עדיין)'}</option>
-          {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-        </select>
-      </label>
+      <div className="fm-od">
+        <div className="fm-od-rail" aria-hidden="true">
+          <span className="fm-od-from" />
+          <span className="fm-od-dots" />
+          <svg viewBox="0 0 24 24" width="18" height="18" className="fm-od-to"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" /></svg>
+        </div>
+        <div className="fm-od-fields">
+          <label className="fm-od-row">
+            <span>מוצא</span>
+            <select aria-label="מוצא" value={p.from} onChange={(e) => p.onFrom(e.target.value)}>
+              <option value="">בחירת מוצא</option>
+              <option value={HERE}>המיקום שלי{p.here ? '' : ' (לא זמין עדיין)'}</option>
+              {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+          <label className="fm-od-row">
+            <span>יעד</span>
+            <select aria-label="יעד" value={p.to} onChange={(e) => p.onTo(e.target.value)}>
+              <option value="">בחירת יעד</option>
+              {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <button type="button" className="fm-od-swap" aria-label="החלפת מוצא ויעד" onClick={p.onSwap} disabled={(!p.from && !p.to) || p.from === HERE}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3 5 6.99h3V14h2V6.99h3L9 3z" /></svg>
+        </button>
+      </div>
+      {p.from === HERE && <span className="fm-od-note">המיקום שלי יכול לשמש רק כמוצא, ולכן אי אפשר להחליף.</span>}
       {p.from === HERE && !p.here && (
         <div className="fm-route-none" role="status">
           <span>אין מיקום עדכני מהמכשיר. צריך לאשר גישה למיקום ולחכות לקליטה.</span>
           {p.onLocate && <button type="button" className="fm-btn" onClick={p.onLocate}>הפעלת המיקום שלי</button>}
         </div>
       )}
-      <button type="button" className="fm-swap" onClick={p.onSwap} disabled={(!p.from && !p.to) || p.to === HERE || p.from === HERE}>
-        החלפת מוצא ויעד
-      </button>
       <div className="fm-mode" role="radiogroup" aria-label="דרך התנועה">
         {(['walk', 'vehicle'] as RouteMode[]).map((m) => (
           <label key={m} className={p.mode === m ? 'fm-mode-on' : ''}>
@@ -543,6 +554,7 @@ function MapSearch({
 }
 
 export function MapWorkspace(p: Props) {
+  useMapKeyboard();
   const [selection, setSelection] = useState<Selection | 'layers' | 'route' | null>(null);
   const [routeFrom, setRouteFrom] = useState('');
   const [routeTo, setRouteTo] = useState('');
