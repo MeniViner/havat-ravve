@@ -103,6 +103,17 @@ try {
     await assertFails(setDoc(doc(manager,'events/a/staffing/parking'),withLoc(bad)));
   await assertFails(setDoc(doc(staff,'events/a/staffing/parking'),withLoc({text:'x'})));
   assert.equal((await seen(manager,'events/a/staffing/parking')).location.text,'ליד הכניסה הצפונית','refused writes leave the saved location');
+  // history longer than 12: every earlier text stays reachable from a fresh session; old events are not changed by a new edit
+  const millis=(v)=>Date.parse(String(v));
+  await env.withSecurityRulesDisabled(async(c)=>{ for(let i=1;i<=16;i++){ await setDoc(doc(c.firestore(),'events/h'+i),{title:'h'+i,published:true,start:new Date(Date.UTC(2029,0,i)).toISOString()}); await setDoc(doc(c.firestore(),'events/h'+i+'/staffing/gate'),{...station('שער',[]),location:{text:'מקום '+i}}); } });
+  const before=await seen(manager,'events/h1/staffing/gate');
+  await setDoc(doc(manager,'events/b/staffing/parking'),{...station('חניה',[samePerson]),location:{text:'מקום חדש בחורף'}});
+  const fresh=user('manager');
+  const texts=await S.collectStationTexts(async()=>(await getDocsFromServer(collection(fresh,'events'))).docs.map(row),async(id)=>(await getDocsFromServer(collection(fresh,'events/'+id+'/staffing'))).docs.map(row),millis);
+  assert(texts.length>=17,'all history is returned, not capped at 12: '+texts.length);
+  assert(texts.includes('מקום 1')&&texts.includes('מקום חדש בחורף')&&texts.includes('ליד הכניסה הצפונית'));
+  assert.equal(texts.indexOf('מקום חדש בחורף')<texts.indexOf('מקום 1'),true,'newest event first');
+  assert.deepEqual(await seen(manager,'events/h1/staffing/gate'),before,'an older event keeps its own location after a newer edit');
   console.log('PASS farm stations: manager permissions, old and new stations, duplicate names and stale edits, cross-event transfer, two roles for one person, interrupted retry, historic events and no resurrection.');
 } finally {
   delete globalThis.stationTestAdapter;

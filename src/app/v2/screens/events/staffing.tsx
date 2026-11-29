@@ -53,7 +53,7 @@ export function EventCrew({ctx,event:e}:{ctx:V2Ctx;event:FarmEvent}) {
       <Button variant="outline" onClick={() => go('/manage/work-stations?event=' + encodeURIComponent(e.id))}>ניהול תחנות עבודה</Button>
     </div>}
     {stations.map((s) => <ListCard key={s.id} title={s.station} count={s.people.length}>
-      {(stationLocationLabel(s.location) || (ctx.manager && live && stationWritable(registry,s.id))) && <Row title={stationLocationLabel(s.location) || 'מיקום לא נקבע'} meta={s.location?.placeId ? 'מקום במפה' : s.location?.text ? 'טקסט חופשי' : 'מיקום העמדה באירוע'} {...(ctx.manager && live && stationWritable(registry,s.id) ? { onClick: () => setPlaceEdit({station:s}) } : {})} />}
+      {(stationLocationLabel(s.location) || (ctx.manager && live && stationWritable(registry,s.id))) && <Row title={stationLocationLabel(s.location) || 'מיקום לא נקבע'} meta={s.location?.placeId ? 'מקום במפה' : s.location?.text ? 'טקסט חופשי' : 'מיקום העמדה באירוע'} {...(ctx.manager && live && stationWritable(registry,s.id) ? { onClick: () => setPlaceEdit({station:s}) } : s.location?.placeId ? { onClick: () => go('/places/' + s.location!.placeId) } : {})} />}
       {s.people.map((p) => <Row key={assignmentKey(p)} title={p.name} meta={shiftText(p) || 'השעות טרם נקבעו'} onClick={ctx.manager && live && stationWritable(registry,s.id) ? () => setEdit({station:s,person:p}) : undefined} />)}
       {stationMissing(s) && <Row title="חסר שיבוץ" tags={<Tag tone="waiting">חסר</Tag>} />}
     </ListCard>)}
@@ -106,7 +106,10 @@ function LocationForm({ctx,event:e,station,close}:{ctx:V2Ctx;event:FarmEvent;sta
   const [text,setText] = useState(cur?.text || '');
   const [busy,setBusy] = useState(false);
   const run = useRun();
-  const previous = usePreviousStationTexts(true, e.id).filter((t) => t !== text);
+  const allPrevious = usePreviousStationTexts(true, e.id).filter((t) => t !== text);
+  const [find,setFind] = useState(''), [more,setMore] = useState(false);
+  const found = allPrevious.filter((t) => t.toLocaleLowerCase().includes(find.trim().toLocaleLowerCase()));
+  const previous = more || find.trim() ? found : found.slice(0,12);
   const place = ctx.places.find((p) => p.id === placeId);
   const next: StationLocation | null = mode === 'text'
     ? (text.trim() ? { text: text.trim() } : null)
@@ -131,8 +134,11 @@ function LocationForm({ctx,event:e,station,close}:{ctx:V2Ctx;event:FarmEvent;sta
           </select></label>
       : <>
           <Field label="מיקום" value={text} maxLength={stationLocationTextMax} onChange={(ev) => setText(ev.target.value)} />
-          {previous.length > 0 && <div className="k-field"><span className="k-field__label">מיקומים קודמים</span>
-            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{previous.map((t) => <Button key={t} variant="neutral" size="tall" onClick={() => setText(t)}>{t}</Button>)}</div></div>}
+          {allPrevious.length > 12 && <Field label="חיפוש במיקומים קודמים" value={find} onChange={(ev) => setFind(ev.target.value)} />}
+          {allPrevious.length > 0 && <div className="k-field"><span className="k-field__label">מיקומים קודמים</span>
+            {previous.length === 0 && <span>לא נמצא מיקום בשם הזה.</span>}
+            <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{previous.map((t) => <Button key={t} variant="neutral" size="tall" onClick={() => setText(t)}>{t}</Button>)}</div>
+            {!more && !find.trim() && found.length > 12 && <Button variant="outline" onClick={() => setMore(true)}>{'הצגת כל המיקומים (' + found.length + ')'}</Button>}</div>}
         </>}
     <Button size="bar" disabled={busy || !next} onClick={() => save(next)}>שמירת המיקום</Button>
     {cur && <Button variant="danger" disabled={busy} onClick={() => save(null)}>הסרת המיקום</Button>}

@@ -1,4 +1,4 @@
-import { assignmentKey, cleanStationLocation, emptyRegistry, stationCollection, stationLocationLabel, stationRegistryId, stationWritable, type StationLocation, type StationRegistry } from '../../../../shared/work-stations';
+import { assignmentKey, cleanStationLocation, collectStationTexts, emptyRegistry, stationCollection, stationLocationLabel, stationRegistryId, stationWritable, type StationLocation, type StationRegistry } from '../../../../shared/work-stations';
 import { eventMillis } from '../screens/events/logic';
 // Events area data: listeners and writes for M3-M7, N9-N12, V3-V5. Everything goes through db.ts (offline-first writes,
 // transact for read-modify-write) and reuses the shared helpers in data.ts so the guest app and site keep reading the same fields.
@@ -198,15 +198,8 @@ export function usePreviousStationTexts(enabled: boolean, version: string) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    (async () => {
-      const events = (await readOnce<FarmEvent>('events', {})).sort((a, b) => eventMillis(b.start) - eventMillis(a.start));
-      const seen = new Set<string>(), out: string[] = [];
-      for (let i = 0; i < events.length && out.length < 12; i += 15) {
-        const lists = await Promise.all(events.slice(i, i + 15).map((x) => readOnce<Staffing>(`events/${x.id}/staffing`, {})));
-        for (const rows of lists) for (const r of rows) { const t = r.location?.text; if (t && !seen.has(t)) { seen.add(t); out.push(t); } }
-      }
-      if (live) setTexts(out.slice(0, 12));
-    })().catch(() => {});
+    collectStationTexts(() => readOnce<FarmEvent>('events', {}), (id) => readOnce<Staffing>(`events/${id}/staffing`, {}), (v) => eventMillis(v as never))
+      .then((all) => { if (live) setTexts(all); }).catch(() => {});
     return () => { live = false; };
   }, [enabled, version]);
   return texts;

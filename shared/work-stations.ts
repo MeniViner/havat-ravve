@@ -51,3 +51,18 @@ export function cleanStationLocation(value: StationLocation | null | undefined):
   return null;
 }
 export const stationLocationLabel = (value: StationLocation | null | undefined) => value?.text || value?.placeName || '';
+
+/** Every distinct free-text station location across all events, newest event first. No cap: older ones stay selectable. */
+export async function collectStationTexts(
+  readEvents: () => Promise<{ id: string; start?: unknown }[]>,
+  readStaffing: (eventId: string) => Promise<{ location?: StationLocation | null }[]>,
+  millis: (start: unknown) => number,
+): Promise<string[]> {
+  const events = (await readEvents()).slice().sort((a, b) => millis(b.start) - millis(a.start));
+  const seen = new Set<string>(), out: string[] = [];
+  for (let i = 0; i < events.length; i += 15) {
+    const lists = await Promise.all(events.slice(i, i + 15).map((x) => readStaffing(x.id)));
+    for (const rows of lists) for (const r of rows) { const t = r.location?.text; if (t && !seen.has(t)) { seen.add(t); out.push(t); } }
+  }
+  return out;
+}
