@@ -13,12 +13,13 @@ const MAP_SOURCES = {
   },
   satellite: {
     url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', nativeZoom: 14,
-    credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless by EOX IT Services GmbH</a> · Contains modified Copernicus Sentinel data 2016',
+    credit: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (Contains modified Copernicus Sentinel data 2016)',
   },
 };
 
 const REGIONAL_BOUNDS = [[31.212, 34.698], [31.270, 34.765]];
-const REGIONAL_CREDIT = '<a href="https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_36RXV_20261122_0_L2A" target="_blank" rel="noopener">Copernicus Sentinel-2 · 22.11.2026</a>';
+const FARM_BOUNDS = [[31.32798776, 34.93332354], [31.39985298, 35.01748681]];
+const REGIONAL_CREDIT = '<a href="https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/S2A_36RXV_20261122_0_L2A" target="_blank" rel="noopener">Contains modified Copernicus Sentinel data 2026</a>';
 function mountBackground(L, map, key, notify, images, creditChanged) {
   const source = MAP_SOURCES[key];
   const layer = L.tileLayer(source.url, {
@@ -34,6 +35,14 @@ function mountBackground(L, map, key, notify, images, creditChanged) {
     pane: 'tilePane', zIndex: 2, className: 'regional-satellite',
   }).on('load', () => { regionReady = true; schedule(); }).on('error', () => {
     regionReady = false; schedule();
+  }) : null;
+  const farmFootprint = key === 'satellite' && images.farm ? L.latLngBounds(FARM_BOUNDS) : null;
+  let farmReady = false;
+  const farm = farmFootprint ? L.imageOverlay(images.farm, farmFootprint, {
+    alt: 'צילום לוויין של סביבת החווה, 22 בנובמבר 2026', interactive: false,
+    pane: 'tilePane', zIndex: 2, className: 'regional-satellite',
+  }).on('load', () => { farmReady = true; schedule(); updateNetwork(); }).on('error', () => {
+    farmReady = false; schedule(); updateNetwork();
   }) : null;
   function measure() {
     frame = 0;
@@ -53,6 +62,12 @@ function mountBackground(L, map, key, notify, images, creditChanged) {
     const visible = map.getBounds();
     const seeRegion = region && regionReady && footprint.intersects(visible);
     let credit = source.credit;
+    const seeFarm = farm && farmReady && farmFootprint.intersects(visible);
+    if (seeFarm && !seeRegion) {
+      credit = farmFootprint.contains(visible) ? REGIONAL_CREDIT : REGIONAL_CREDIT + ' · ' + source.credit;
+      if (farmFootprint.contains(map.getCenter())) center = 'ok';
+      if (farmFootprint.contains(visible)) missing = false;
+    }
     if (seeRegion) {
       if (key === 'satellite') credit = footprint.contains(visible) ? REGIONAL_CREDIT : REGIONAL_CREDIT + ' · ' + source.credit;
       if (footprint.contains(map.getCenter())) center = 'ok';
@@ -78,7 +93,8 @@ function mountBackground(L, map, key, notify, images, creditChanged) {
   // Fetch network tiles only where the packaged observation cannot fill the viewport.
   function updateNetwork() {
     if (disposed) return;
-    const needed = !regionReady || !footprint.contains(map.getBounds());
+    const b = map.getBounds();
+    const needed = !((regionReady && footprint.contains(b)) || (farmReady && farmFootprint.contains(b)));
     if (needed && !map.hasLayer(layer)) layer.addTo(map);
     else if (!needed && map.hasLayer(layer)) map.removeLayer(layer);
     schedule();
@@ -86,6 +102,7 @@ function mountBackground(L, map, key, notify, images, creditChanged) {
   map.on('moveend resize', updateNetwork);
   region?.on('load error',updateNetwork);
   region?.addTo(map);
+  farm?.addTo(map);
   updateNetwork();
   schedule();
   return () => {
@@ -94,8 +111,10 @@ function mountBackground(L, map, key, notify, images, creditChanged) {
     map.off('moveend resize',updateNetwork);
     // Leaflet uses the remove event to detach each layer from future map updates.
     region?.remove();
+    farm?.remove();
     map.removeLayer(layer);
     region?.off();
+    farm?.off();
     layer.off();
     cancelAnimationFrame(frame);
   };

@@ -1,11 +1,14 @@
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Place } from '../../../types';
 import { connectionCurrent, sections, type Point, type Trail } from '../../../survey/model';
-import { AppScreen, go } from '../../core';
+import { AppScreen } from '../../core';
 import { Icon } from '../../kit';
 import { PlaceGlyph, type DrawnTrail } from './SurveyMap';
+import { startCompass } from '../../../survey/compass';
+import { findRoute, HERE, SNAP_METERS, type Here, type RouteMode } from '../../../survey/route';
 import type { Base } from '../../../survey/background';
 import './mapWorkspace.css';
+import { useMapKeyboard } from './mapKeyboard';
 
 type Layer = 'places' | 'walk' | 'vehicle' | 'unknown' | 'current';
 type Selection = { kind: 'place' | 'trail'; id: string };
@@ -18,6 +21,14 @@ type MapUI = {
   panelOpen: boolean;
   panelRef: RefObject<HTMLDivElement | null>;
   layers: Partial<Record<Layer, boolean>>;
+  route?: Point[];
+  routeAccess?: Point[];
+  heading?: number | null;
+  rotationLocked?: boolean;
+  northToken?: number;
+  onBearing?: (deg: number) => void;
+  onManualRotate?: () => void;
+  onManualPan?: () => void;
 };
 type Props = {
   places: Place[];
@@ -36,12 +47,18 @@ type Props = {
   onFocus: (points: Point[]) => void;
   onHome: () => void;
   onLocate?: () => void;
+  here?: Here | null;
   onLocationDetails?: () => void;
   onOpenTools?: () => void;
   locationLabel?: string;
   locationDetail?: string;
   notice?: ReactNode;
   renderMap: (ui: MapUI) => ReactNode;
+};
+const baseNames: Record<Base, string> = {
+  osm: 'מפת דרכים',
+  aerial: 'תצלום אוויר',
+  satellite: 'לוויין',
 };
 const layerNames: Record<Layer, [string, string]> = {
   places: ['מקומות בחווה', 'מקום בחווה'],
@@ -50,28 +67,43 @@ const layerNames: Record<Layer, [string, string]> = {
   unknown: ['שבילים ללא התאמה מאושרת', 'התאמה טרם אושרה'],
   current: ['הסקר הנוכחי', 'הסקר הנוכחי'],
 };
-function Glyph({ kind }: { kind: 'layers' | 'fit' | 'target' | 'trail' | 'map' }) {
+function Glyph({ kind, size = 22 }: { kind: 'layers' | 'fit' | 'target' | 'trail' | 'map' | 'route'; size?: number }) {
   const paths = {
     layers: 'm3 8 9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
     fit: 'M8 4H4v4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4',
     target:
-      'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
+      'M12 2v3 M12 19v3 M2 12h3 M19 12h3 M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0z M13.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z',
     trail: 'M5 19c0-6 13-2 13-8 0-4-10-1-10-5 M7 3l2 3-2 2',
+    route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M8 17h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6',
     map: 'm3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
   };
   return (
     <svg
       aria-hidden="true"
-      width="21"
-      height="21"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth="1.9"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
       <path d={paths[kind]} />
+    </svg>
+  );
+}
+
+// Locate icons follow Google Maps for Android 25.39+: dot with a ring. Dark by default, blue only while own location is active with a valid fix.
+// Shapes: Material "navigation" arrow for heading mode (Apache-2.0, Google LLC).
+const LOC_DOT = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z';
+const LOC_HALO = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16z';
+const LOC_ARROW = 'M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z';
+function LocateGlyph({ state }: { state: 'idle' | 'located' | 'compass' }) {
+  const d = state === 'compass' ? LOC_ARROW : LOC_DOT + LOC_HALO;
+  return (
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" data-locate-state={state}>
+      <path d={d} fillRule="evenodd" />
     </svg>
   );
 }
@@ -124,16 +156,119 @@ function trailLength(path: DrawnTrail) {
     : Math.round(length) + ' מ׳';
 }
 
+const routeReasons = {
+  same: 'המוצא והיעד זהים.',
+  origin: 'אין מסלול מאושר ממקום המוצא. אפשר לבחור מוצא אחר.',
+  destination: 'אין מסלול מאושר אל היעד. אפשר לבחור יעד אחר.',
+  stale: 'המיקום לא עדכני. אפשר לנסות שוב בעוד רגע.',
+  vehicle: 'לנסיעה אי אפשר להתחיל מהמיקום שלך. אפשר לבחור נקודת מוצא אחרת.',
+  weak: 'דיוק המיקום נמוך. אפשר לנסות שוב בשטח פתוח או לבחור נקודת מוצא אחרת.',
+  offtrail: 'לא נמצא מסלול מהמיקום שלך. אפשר לבחור נקודת מוצא אחרת.',
+  disconnected: 'לא נמצא מסלול בין שני המקומות.',
+} as const;
+function RoutePanel(p: {
+  places: Place[];
+  here?: Here | null;
+  onLocate?: () => void;
+  from: string;
+  to: string;
+  mode: RouteMode;
+  result: ReturnType<typeof findRoute> | null;
+  shown: boolean;
+  onFrom: (v: string) => void;
+  onTo: (v: string) => void;
+  onMode: (v: RouteMode) => void;
+  onSwap: () => void;
+  onShow: () => void;
+  onClear: () => void;
+}) {
+  const list = p.places.filter((x) => !x.archived).sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const length = (m: number) =>
+    m >= 1000 ? (m / 1000).toLocaleString('he-IL', { maximumFractionDigits: 1 }) + ' ק״מ' : Math.round(m / 5) * 5 + ' מ׳';
+  return (
+    <div className="fm-stack fm-route">
+      <div className="fm-od">
+        <div className="fm-od-rail" aria-hidden="true">
+          <span className="fm-od-from" />
+          <span className="fm-od-dots" />
+          <svg viewBox="0 0 24 24" width="18" height="18" className="fm-od-to"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" /></svg>
+        </div>
+        <div className="fm-od-fields">
+          <label className="fm-od-row">
+            <span>מוצא</span>
+            <select aria-label="מוצא" value={p.from} onChange={(e) => p.onFrom(e.target.value)}>
+              <option value="">בחירת מוצא</option>
+              <option value={HERE}>המיקום שלי{p.here ? '' : ' (לא זמין עדיין)'}</option>
+              {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+          <label className="fm-od-row">
+            <span>יעד</span>
+            <select aria-label="יעד" value={p.to} onChange={(e) => p.onTo(e.target.value)}>
+              <option value="">בחירת יעד</option>
+              {list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <button type="button" className="fm-od-swap" aria-label="החלפת מוצא ויעד" onClick={p.onSwap} disabled={(!p.from && !p.to) || p.from === HERE}>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3 5 6.99h3V14h2V6.99h3L9 3z" /></svg>
+        </button>
+      </div>
+      {p.from === HERE && <span className="fm-od-note">המיקום שלי יכול לשמש רק כמוצא, ולכן אי אפשר להחליף.</span>}
+      {p.from === HERE && !p.here && (
+        <div className="fm-route-none" role="status">
+          <span>אין מיקום עדכני מהמכשיר. צריך לאשר גישה למיקום ולחכות לקליטה.</span>
+          {p.onLocate && <button type="button" className="fm-btn" onClick={p.onLocate}>הפעלת המיקום שלי</button>}
+        </div>
+      )}
+      <div className="fm-mode" role="radiogroup" aria-label="דרך התנועה">
+        {(['walk', 'vehicle'] as RouteMode[]).map((m) => (
+          <label key={m} className={p.mode === m ? 'fm-mode-on' : ''}>
+            <input type="radio" name="fm-route-mode" aria-label={m === 'walk' ? 'הליכה' : 'רכב'} checked={p.mode === m} onChange={() => p.onMode(m)} />
+            {m === 'walk' ? 'הליכה' : 'רכב'}
+          </label>
+        ))}
+      </div>
+      {p.result?.ok ? (
+        <div className="fm-route-result" role="status">
+          <b>{length(p.result.meters)}</b>
+          <small>
+            מרחק לאורך שבילים מאושרים, בלי הערכת זמן
+          </small>
+          {p.result.startGap != null && (
+            <small className="fm-route-gap">
+              המסלול מתחיל בנקודה על השביל, כ־{Math.max(1, Math.round(p.result.startGap))} מ׳ ממך. הקו המקווקו לא נבדק ולא נכלל במרחק.
+            </small>
+          )}
+          <button type="button" className="fm-btn" onClick={p.onShow}>מיקוד במסלול</button>
+        </div>
+      ) : p.result ? (
+        <p className="fm-route-none" role="status">
+          {routeReasons[p.result.reason]}
+          {p.result.reason === 'offtrail' && p.result.nearest != null && ' השביל הקרוב ביותר במרחק ' + Math.round(p.result.nearest) + ' מ׳.'}
+        </p>
+      ) : (
+        <p className="fm-muted">בוחרים יעד, אחר כך מוצא (המיקום שלי או מקום אחר), ואז הליכה או רכב. על המפה יוצג רק המסלול שנבחר.</p>
+      )}
+      {(p.from || p.to || p.shown) && <button type="button" className="fm-swap" onClick={p.onClear}>ניקוי מסלול</button>}
+    </div>
+  );
+}
+
 function PlaceDetails({
   place,
   trails,
   onFocus,
+  onRoute,
   onEdit,
   onTrail,
+  showTrails,
 }: {
+  showTrails: boolean;
   place: Place;
   trails: DrawnTrail[];
   onFocus: () => void;
+  onRoute: () => void;
   onEdit?: () => void;
   onTrail: (id: string) => void;
 }) {
@@ -162,7 +297,7 @@ function PlaceDetails({
               </bdi>
             </div>
           </div>
-          {linked.length ? (
+          {!showTrails ? null : linked.length ? (
             <div>
               <small>שבילים שמתחברים למקום</small>
               {linked.map(({ trail }) => (
@@ -186,8 +321,12 @@ function PlaceDetails({
           {expanded ? 'פחות פרטים' : 'עוד פרטים'}
         </button>
       </div>
+      <button className="fm-btn fm-primary" onClick={onRoute}>
+        <Glyph kind="route" size={18} />
+        מסלול לכאן
+      </button>
       {onEdit && (
-        <button className="fm-btn fm-primary" onClick={onEdit}>
+        <button className="fm-btn" onClick={onEdit}>
           <Icon name="edit" />
           עריכת המקום
         </button>
@@ -280,6 +419,7 @@ function MapSearch({
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
+  const withTrails = trails.length > 0;
   const results = [
     ...places.map((p) => ({ id: p.id, name: p.name, kind: 'place' as const })),
     ...trails.map(({ trail }) => ({ id: trail.id, name: trail.name, kind: 'trail' as const })),
@@ -327,9 +467,9 @@ function MapSearch({
           aria-controls={resultsId}
           aria-expanded={open}
           aria-activedescendant={open && active >= 0 ? resultsId + '-' + active : undefined}
-          aria-label="חיפוש מקום או שביל בחווה"
+          aria-label={withTrails ? 'חיפוש מקום או שביל בחווה' : 'חיפוש מקום בחווה'}
           autoComplete="off"
-          placeholder="חיפוש מקום או שביל בחווה"
+          placeholder={withTrails ? 'חיפוש מקום או שביל בחווה' : 'חיפוש מקום בחווה'}
           value={query}
           onClick={() => setOpen(true)}
           onChange={(e) => {
@@ -404,7 +544,7 @@ function MapSearch({
           ))}
           {!results.length && (
             <p className="fm-muted">
-              {query.trim() ? 'לא נמצאו מקומות או שבילים בשם הזה.' : 'עדיין אין מקומות או שבילים להצגה.'}
+              {query.trim() ? withTrails ? 'לא נמצאו מקומות או שבילים בשם הזה.' : 'לא נמצא מקום בשם הזה.' : withTrails ? 'עדיין אין מקומות או שבילים להצגה.' : 'עדיין אין מקומות להצגה.'}
             </p>
           )}
         </div>
@@ -414,8 +554,79 @@ function MapSearch({
 }
 
 export function MapWorkspace(p: Props) {
-  const [selection, setSelection] = useState<Selection | 'layers' | null>(null);
-  const [layers, setLayers] = useState<MapUI['layers']>({});
+  useMapKeyboard();
+  const [selection, setSelection] = useState<Selection | 'layers' | 'route' | null>(null);
+  const [routeFrom, setRouteFrom] = useState('');
+  const [routeTo, setRouteTo] = useState('');
+  const [routeMode, setRouteMode] = useState<RouteMode>('walk');
+  const [bearing, setBearing] = useState(0);
+  const [heading, setHeading] = useState<number | null>(null);
+  const [compass, setCompass] = useState(false);
+  const [northToken, setNorthToken] = useState(0);
+  const [compassNote, setCompassNote] = useState('');
+  const locked = !!p.editing || !!p.dock;
+  useEffect(() => {
+    if (locked && compass) endCompass();
+  }, [locked, compass]);
+  // Only a tap the user made can leave a note (sensor refused, none available). It clears itself and on a tap.
+  useEffect(() => {
+    if (!compassNote) return;
+    const id = window.setTimeout(() => setCompassNote(''), 4000);
+    return () => window.clearTimeout(id);
+  }, [compassNote]);
+  const [locateStep, setLocateStep] = useState(0);
+  const stopCompass = useRef<(() => void) | null>(null);
+  const endCompass = () => {
+    stopCompass.current?.();
+    stopCompass.current = null;
+    setCompass(false);
+    setHeading(null);
+  };
+  useEffect(() => () => stopCompass.current?.(), []);
+  useEffect(() => {
+    if (!p.here && compass) endCompass();
+  }, [p.here, compass]);
+  // A hand turn or drag ends compass mode and following. The map stays where the user left it, nothing re-enters
+  // by itself: the next location tap recenters and follows, the one after turns compass mode on again.
+  const manualMove = () => {
+    if (compass) endCompass();
+    setLocateStep(0);
+  };
+  const locateClick = async () => {
+    dismissHint();
+    setCompassNote('');
+    if (compass) { endCompass(); setLocateStep(1); return; }
+    if (locateStep === 1 && p.here && locked) {
+      setCompassNote('במצב עריכה המפה נשארת עם צפון למעלה, כדי שהנקודות יישמרו במקום המדויק.');
+      return;
+    }
+    if (locateStep === 1 && p.here) {
+      const started = await startCompass((deg) => setHeading(deg));
+      if (!started.ok) {
+        setCompassNote(started.reason === 'denied' ? 'לא אושרה גישה לחיישן הכיוון. אפשר לאשר בהגדרות המכשיר.' : 'במכשיר הזה אין חיישן כיוון זמין, אפשר לסובב את המפה בשתי אצבעות.');
+        return;
+      }
+      stopCompass.current = started.stop;
+      setCompass(true);
+      setSelection(null);
+      p.onLocate?.();
+      return;
+    }
+    setLocateStep(1);
+    run(p.onLocate);
+  };
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    setTick(Date.now());
+    if (selection !== 'route' && !routeFrom) return;
+    const id = window.setInterval(() => setTick(Date.now()), 3000);
+    return () => window.clearInterval(id);
+  }, [selection, routeFrom, p.here]);
+  // The trail network is routing data. It stays hidden unless an admin turns it on (or is editing).
+  const admin = !!p.onToggleEdit;
+  const [layers, setLayers] = useState<MapUI['layers']>({ walk: false, vehicle: false, unknown: false });
+  const trailsOn = layers.walk === true || layers.vehicle === true || layers.unknown === true;
+  const shownLayers = p.editing ? { ...layers, walk: true, vehicle: true, unknown: true } : layers;
   const [base,setBase] = useState<Base>(() => {
     try {
       const saved = localStorage.getItem('farm-map-background');
@@ -436,11 +647,11 @@ export function MapWorkspace(p: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const place =
-    selection && selection !== 'layers' && selection.kind === 'place'
+    selection && selection !== 'layers' && selection !== 'route' && selection.kind === 'place'
       ? p.places.find((q) => q.id === selection.id)
       : undefined;
   const path =
-    selection && selection !== 'layers' && selection.kind === 'trail'
+    selection && selection !== 'layers' && selection !== 'route' && selection.kind === 'trail'
       ? p.trails.find((q) => q.trail.id === selection.id)
       : undefined;
   const close = () => {
@@ -475,11 +686,56 @@ export function MapWorkspace(p: Props) {
     act?.();
   };
   const layerKeys = Object.keys(layerNames) as Layer[];
+  const routeResult = useMemo(
+    () => (routeFrom && routeTo && !(routeFrom === HERE && !p.here) ? findRoute(p.places, p.trails, routeFrom, routeTo, routeMode, p.here, tick) : null),
+    [p.places, p.trails, routeFrom, routeTo, routeMode, p.here, tick]
+  );
+  const shownRoute = routeResult?.ok ? routeResult : null;
+  const routeKey = shownRoute ? JSON.stringify([shownRoute.points, shownRoute.access ?? null]) : '';
+  const routePoints = useMemo(() => (shownRoute ? shownRoute.points : undefined), [routeKey]);
+  const routeAccess = useMemo(() => (shownRoute ? shownRoute.access : undefined), [routeKey]);
   const panel =
-    selection === 'layers' ? (
+    selection === 'route' ? (
+      <MapPanel title="מסלול בחווה" onClose={close}>
+        <RoutePanel
+          places={p.places}
+          here={p.here}
+          onLocate={p.onLocate ? () => run(p.onLocate) : undefined}
+          from={routeFrom}
+          to={routeTo}
+          mode={routeMode}
+          result={routeResult}
+          shown={!!routeResult?.ok}
+          onFrom={(v) => { setRouteFrom(v); }}
+          onTo={(v) => { setRouteTo(v); }}
+          onMode={(v) => { setRouteMode(v); }}
+          onSwap={() => { setRouteFrom(routeTo); setRouteTo(routeFrom); }}
+          onShow={() => {
+            if (routeResult?.ok) p.onFocus(routeResult.points);
+            setSelection(null);
+          }}
+          onClear={() => { setRouteFrom(''); setRouteTo(''); }}
+        />
+      </MapPanel>
+    ) : selection === 'layers' ? (
       <MapPanel title="שכבות המפה" onClose={close}>
+        <div className="fm-base" role="radiogroup" aria-label="רקע המפה">
+          {(['osm', 'aerial', 'satellite'] as Base[]).map((b) => (
+            <label className={'fm-tile' + (base === b ? ' fm-tile-on' : '')} key={b}>
+              <input
+                type="radio"
+                name="fm-base"
+                aria-label={baseNames[b]}
+                checked={base === b}
+                onChange={() => chooseBase(b)}
+              />
+              <span className={'fm-tile-img fm-tile-' + b} aria-hidden="true" />
+              <span className="fm-tile-name">{baseNames[b]}</span>
+            </label>
+          ))}
+        </div>
         {layerKeys
-          .filter((k) => k !== 'current' || p.editing)
+          .filter((k) => (k === 'current' ? p.editing : k === 'places' || admin))
           .map((k) => (
             <label className="fm-layer" key={k}>
               <span className={'fm-swatch fm-' + k} />
@@ -491,6 +747,7 @@ export function MapWorkspace(p: Props) {
               />
             </label>
           ))}
+        {admin && <small>שבילי הסקר הם נתוני ניווט. כברירת מחדל הם מוסתרים, ורק מנהלים יכולים להציג אותם.</small>}
         <small>{base === 'aerial' ? 'מפ״י · תצלום אוויר מ־2015 · כשני מטר לפיקסל' :
           base === 'satellite' ? 'צילום לוויין · כעשרה מטרים לפיקסל. שנת הצילום מופיעה בתחתית המפה.' :
           'מפת דרכים · OpenStreetMap'}</small>
@@ -500,8 +757,14 @@ export function MapWorkspace(p: Props) {
         <PlaceDetails
           key={place.id}
           place={place}
+          showTrails={admin}
           trails={p.trails}
           onFocus={() => p.onFocus([place])}
+          onRoute={() => {
+            setRouteTo(place.id);
+            setRouteFrom(p.here && place.id !== '' ? HERE : '');
+            setSelection('route');
+          }}
           onTrail={(id) => pick({ kind: 'trail', id })}
           onEdit={p.editing && p.onEditPlace ? () => run(() => p.onEditPlace?.(place)) : undefined}
         />
@@ -519,43 +782,28 @@ export function MapWorkspace(p: Props) {
     ) : (
       p.panel
     );
+  const [lift, setLift] = useState(0);
+  useEffect(() => {
+    const el = panelRef.current;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!el || !parent) {
+      setLift(0);
+      return;
+    }
+    const measure = () =>
+      setLift(getComputedStyle(el).bottom === '0px' ? Math.max(0, parent.clientHeight - el.offsetTop) : 0);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [!!panel]);
   return (
     <AppScreen className={'farm-map-workspace' + (p.toolbar ? ' map-home-framing' : '')} variant="plain">
-      <header className={'fm-header' + (p.editing ? ' fm-header-edit' : '')}>
-        {p.toolbar || (
-          <>
-            <div className="fm-brand">
-              <img src="/assets/rava-logo.png" alt="" />
-              <div>
-                <strong>חוות רווה</strong>
-                <h1>
-                  <Glyph kind="map" />
-                  מפת החווה
-                </h1>
-              </div>
-            </div>
-            <div className="fm-actions">
-              <label className="fm-background">
-                <select aria-label="רקע למפה" value={base} onChange={e=>chooseBase(e.target.value as Base)}>
-                  <option value="osm">מפת דרכים</option>
-                  <option value="aerial">תצלום אוויר</option>
-                  <option value="satellite">לוויין</option>
-                </select>
-              </label>
-              {p.onToggleEdit && (
-                <button className="fm-btn fm-primary" onClick={() => run(p.onToggleEdit)}>
-                  <Icon name={p.editing ? 'check' : 'edit'} size={18} />
-                  {p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכת המפה'}
-                </button>
-              )}
-              <button className="fm-back" aria-label="חזרה לחווה" onClick={() => go('/farm')}>
-                <span>חזרה לחווה</span>
-                <Icon name="back" size={19} />
-              </button>
-            </div>
-          </>
-        )}
-      </header>
+      {p.toolbar ? (
+        <header className={'fm-header' + (p.editing ? ' fm-header-edit' : '')}>{p.toolbar}</header>
+      ) : (
+        <h1 className="k-sr">מפת החווה</h1>
+      )}
       <div
         className={'fm-viewport' + (panel ? ' fm-with-panel' : '') + (p.dock ? ' fm-with-dock' : '')}
         onKeyDown={(e) => {
@@ -573,34 +821,23 @@ export function MapWorkspace(p: Props) {
             onTrail: (id) => pick({ kind: 'trail', id }),
             panelOpen: !!panel,
             panelRef,
-            layers,
+            layers: shownLayers,
+            route: routePoints,
+            routeAccess,
+            heading: compass && !locked ? heading : null,
+            rotationLocked: locked,
+            northToken,
+            onBearing: setBearing,
+            onManualRotate: manualMove,
+            onManualPan: manualMove,
             base,
           })}
         </div>
         {!p.toolbar && (
           <>
-            <MapSearch places={p.places} trails={p.trails} onSelect={pick} />
-            <div className="fm-rail">
-              {p.onLocate && (
-                <button
-                  className="fm-icon"
-                  title="המיקום שלי"
-                  aria-label="המיקום שלי"
-                  onClick={() => {dismissHint(); run(p.onLocate);}}
-                >
-                  <Glyph kind="target" />
-                </button>
-              )}
+            <MapSearch places={p.places} trails={admin && (p.editing || trailsOn) ? p.trails : []} onSelect={pick} />
               <button
-                className="fm-icon"
-                title="מבט על החווה"
-                aria-label="מבט על החווה"
-                onClick={() => run(p.onHome)}
-              >
-                <Glyph kind="fit" />
-              </button>
-              <button
-                className="fm-icon"
+                className="fm-viewswitch"
                 title="שכבות המפה"
                 aria-label="שכבות המפה"
                 aria-expanded={selection === 'layers'}
@@ -612,22 +849,75 @@ export function MapWorkspace(p: Props) {
                   }
                 }}
               >
-                <Glyph kind="layers" />
+                <Glyph kind="layers" size={19} />
+              </button>
+              <button
+                className="fm-directions"
+                title="מסלול בחווה"
+                aria-label="מסלול בחווה"
+                aria-expanded={selection === 'route'}
+                onClick={(e) => {
+                  if (selection === 'route') close();
+                  else {
+                    returnFocus.current = e.currentTarget;
+                    setSelection('route');
+                  }
+                }}
+              >
+                <Glyph kind="route" size={19} />
+              </button>
+            {Math.abs(((bearing + 180) % 360) - 180) > 0.5 && (
+              <button
+                className="fm-north"
+                title="צפון למעלה"
+                aria-label="החזרת המפה לצפון"
+                onClick={() => { endCompass(); setNorthToken((n) => n + 1); }}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style={{ transform: 'rotate(' + bearing + 'deg)' }}>
+                  <path d="M12 2l4 10h-8z" fill="#c0392b" />
+                  <path d="M12 22l-4-10h8z" fill="#8a8f89" />
+                </svg>
+              </button>
+            )}
+            {compassNote && <p className="fm-compass-note" role="status" onClick={() => setCompassNote('')}>{compassNote}</p>}
+            <div className="fm-rail">
+              {p.onLocate && (
+                <button
+                  className="fm-icon fm-locate"
+                  title="המיקום שלי"
+                  aria-label="המיקום שלי"
+                  aria-pressed={compass}
+                  onClick={() => void locateClick()}
+                >
+                  <LocateGlyph state={compass ? 'compass' : locateStep === 1 && p.here ? 'located' : 'idle'} />
+                </button>
+              )}
+              <button
+                className="fm-icon fm-fit"
+                title="מבט על החווה"
+                aria-label="מבט על החווה"
+                onClick={() => { endCompass(); setLocateStep(0); run(p.onHome); }}
+              >
+                <Glyph kind="fit" />
               </button>
             </div>
+            {p.onToggleEdit && (
+              <button
+                className={'fm-editpill' + (p.editing ? ' fm-icon-active' : '') + (p.dock ? ' fm-editpill-up' : '')}
+                style={lift ? {bottom: lift + 8} : undefined}
+                aria-label={p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכה למנהלים'}
+                aria-pressed={!!p.editing}
+                onClick={() => run(p.onToggleEdit)}
+              >
+                <Icon name={p.editing ? 'check' : 'edit'} size={16} />
+                <span>{p.editing ? (p.dock ? 'חזרה למפה' : 'סיום עריכה') : 'עריכה למנהלים'}</span>
+              </button>
+            )}
             {p.editing && !panel && p.onOpenTools && (
               <button className="fm-btn fm-tools" onClick={() => run(p.onOpenTools)}>
                 <Icon name="sliders" size={17} />
                 כלי עריכה
               </button>
-            )}
-            {!panel && !p.dock && !p.editing && hint && (p.onLocationDetails || p.onLocate) && (
-              <div className="fm-location fm-location-prompt">
-                <button type="button" onClick={() => {dismissHint(); run(p.onLocationDetails || p.onLocate);}}>
-                  <Glyph kind="target" /> הצגת המיקום שלי
-                </button>
-                <button type="button" aria-label="אחר כך" onClick={dismissHint}><Icon name="close" size={16}/></button>
-              </div>
             )}
           </>
         )}

@@ -1456,6 +1456,7 @@ export function OwnerFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
         locationLabel={statusText}
         locationDetail={fixDetails}
         onLocate={locate}
+        here={current}
         onHome={() => {
           setFollowing(false);
           setView((v) => ({ id: (v?.id || 0) + 1, home: true }));
@@ -1523,6 +1524,14 @@ export function OwnerFarmMap({ ctx }: { ctx: ScreenProps['ctx'] }) {
             }}
             panelRef={ui.panelRef}
             layers={ui.layers}
+            route={ui.route}
+            routeAccess={ui.routeAccess}
+            heading={ui.heading}
+            rotationLocked={ui.rotationLocked}
+            northToken={ui.northToken}
+            onBearing={ui.onBearing}
+            onManualRotate={ui.onManualRotate}
+            onManualPan={ui.onManualPan}
             following={following}
             onStopFollowing={() => setFollowing(false)}
             sketch={page === 'sketch' && movingSketch === null}

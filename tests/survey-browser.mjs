@@ -76,9 +76,9 @@ try {
   page.on('pageerror', (e) => exceptions.push(e.message));
   await page.goto(origin + '/app/farm/map?example=owner');
   const button = (name) => page.getByRole('button', { name, exact: true });
-  const find = page.getByRole('combobox', { name: 'חיפוש מקום או שביל בחווה' });
+  const find = page.getByRole('combobox', { name: /חיפוש מקום/ });
   const heading = name => page.getByRole('heading', { name, exact: true });
-  const editMode = async () => { await button('עריכת המפה').click(); };
+  const editMode = async () => { await button('עריכה למנהלים').click(); };
   const add = async () => {
     await page.getByRole('button', { name: /^הוספת מקום/ }).click();
     await button('בחירת נקודה במפה').click();
@@ -107,20 +107,22 @@ try {
   }
   await marker.click();
   await heading(placeName).waitFor();
-  const chooseBase = page.getByRole('combobox',{name:'רקע למפה'});
-  const chosen = page.locator('.survey-marker.chosen').first();
-  const before = await chosen.boundingBox();
-  for (const key of ['satellite','osm','aerial']) {
-    await chooseBase.selectOption(key);
-    await heading(placeName).waitFor();
+  const switchBase = async (name) => {
+    await button('שכבות המפה').click();
+    await page.getByRole('radio', { name, exact: true }).click();
+    await button('סגירה').click();
+  };
+  const before = await marker.boundingBox();
+  for (const [key, label] of [['satellite','לוויין'],['osm','מפת דרכים'],['aerial','תצלום אוויר']]) {
+    await switchBase(label);
     if (key !== 'osm') await page.waitForFunction(() => {
       const image = document.querySelector('.regional-satellite');
       return image?.complete && image.naturalWidth>0;
     });
-    const after = await chosen.boundingBox();
+    const after = await marker.boundingBox();
     assert.ok(Math.abs(before.x-after.x)<1 && Math.abs(before.y-after.y)<1,'background switch preserves position and zoom');
   }
-  await chooseBase.selectOption('osm');
+  await switchBase('מפת דרכים');
   const status = page.locator('.survey-tile-status');
   if (live) {
     await status.waitFor({state:'hidden',timeout:45000});
@@ -150,8 +152,7 @@ try {
     await status.waitFor({state:'hidden'});
     allowRoads=false;
   }
-  await chooseBase.selectOption('aerial');
-  await button('סגירה').click();
+  await switchBase('תצלום אוויר');
   await ctx.setOffline(true);
   await page.waitForFunction(() => !navigator.onLine);
   await ctx.setOffline(false);
@@ -266,13 +267,15 @@ try {
       await page.goto(origin + '/app/farm/map?example=' + role + '&scenario=' + day);
       await page.getByRole('heading', { name: 'מפת החווה' }).waitFor();
       await page.locator('.leaflet-container').waitFor();
-      assert.equal(await button('עריכת המפה').count(), 0);
-      await searchFor('שביל החממה');
+      assert.equal(await button('עריכה למנהלים').count(), 0);
+      await find.fill('שביל החממה');
+      assert.equal(await page.getByRole('option').count(), 0, 'the trail network is not searchable for team roles');
+      await find.fill('');
       assert.equal(await button('עריכת השביל').count(), 0);
       const nav = page.getByRole('navigation', { name: 'ניווט ראשי' });
-      const map = await nav.getByRole('button', { name: 'מפה', exact: true }).boundingBox();
       const bar = await nav.boundingBox();
-      assert.ok(Math.abs(map.x + map.width / 2 - bar.x - bar.width / 2) < 2);
+      const widths = await nav.locator('.k-nav__item').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+      for (const w of widths) assert.ok(Math.abs(w - bar.width / widths.length) < 1, 'nav buttons share the bar evenly');
     }
   }
   await page.goto(origin + '/app/farm/map?example=anon');
@@ -289,3 +292,7 @@ try {
 } finally {
   await browser.close();
 }
+
+// Route panel checks run in the same CI job (separate browser).
+await import('./route-browser.mjs');
+await import('./rotate-browser.mjs');

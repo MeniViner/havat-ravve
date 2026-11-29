@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import * as L from 'leaflet';
+import '@tomickigrzegorz/leaflet-rotate';
 import type { Place, PlaceIcon } from '../../../types';
 import { coordinate, quality, sections, type Fix, type Point, type Trail, type Vertex } from '../../../survey/model';
 import { MAP_SOURCES, mountBackground, arrangeMapLabels, type Base, type TileState } from '../../../survey/background';
 import { useDemo } from '../../../demo/store';
 import './survey-map-canvas.css';
+
+// leaflet-rotate 0.3.0 reads its `map` argument in Renderer.onAdd, but Leaflet 1.9.4's Canvas/SVG renderers
+// call Renderer.onAdd without one, which crashes. Give it the layer's map.
+const rendererOnAdd = L.Renderer.prototype.onAdd as (this: L.Renderer, map?: L.Map) => void;
+L.Renderer.prototype.onAdd = function (this: L.Renderer & { _map: L.Map }, map?: L.Map) {
+  return rendererOnAdd.call(this, map || this._map);
+} as typeof L.Renderer.prototype.onAdd;
 
 export type DrawnTrail = { trail: Trail; points: Vertex[] };
 export type MapCamera = Point & { zoom: number };
@@ -32,6 +40,16 @@ type Props = {
   following?: boolean;
   onStopFollowing?: () => void;
   layers?: MapLayers;
+  route?: Point[];
+  routeAccess?: Point[];
+  heading?: number | null;
+  rotationLocked?: boolean;
+  northToken?: number;
+  onBearing?: (deg: number) => void;
+  /** The user turned the map by hand while compass mode was driving it. */
+  onManualRotate?: () => void;
+  /** The user dragged the map. */
+  onManualPan?: () => void;
   panelRef?: { current: HTMLElement | null };
   onPick: (p: Point) => void;
   onPlace: (id: string) => void;
@@ -210,6 +228,7 @@ function scaleAt(map: L.Map) {
 export function SurveyMap(props: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
+  const locked = !!props.rotationLocked || !!props.selecting;
   const current = useRef(props);
   const initialized = useRef(false);
   const userMoved = useRef(false);
@@ -218,11 +237,18 @@ export function SurveyMap(props: Props) {
   const base = props.base || 'aerial';
   const [tiles, setTiles] = useState<TileState>('loading');
   const [credit, setCredit] = useState(MAP_SOURCES[base].credit);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const isDemo = useDemo().on;
   const [scale, setScale] = useState({ width: 0, label: '' });
   useEffect(() => {
     const m = L.map(el.current!, {
+      rotate: true,
+      touchRotate: true,
+      dragRotate: false,
+      shiftKeyRotate: false,
+      rotateControl: false,
+      bearing: 0,
       zoomControl: false,
       attributionControl: false,
       preferCanvas: true,
@@ -240,9 +266,18 @@ export function SurveyMap(props: Props) {
       setScale(scaleAt(m));
     };
     m.on('moveend zoomend resize', report);
+    m.on('rotate', () => current.current.onBearing?.(m.getBearing()));
+    // The plugin fires rotatestart only for a hand turn (two fingers past the threshold), never for the compass easing
+    // loop or a programmatic reset. A hand turn ends compass mode and following, so later fixes do not pull the map back.
+    m.on('rotatestart', () => {
+      userMoved.current = true;
+      current.current.onStopFollowing?.();
+      current.current.onManualRotate?.();
+    });
     m.on('dragstart', () => {
       userMoved.current = true;
       current.current.onStopFollowing?.();
+      current.current.onManualPan?.();
     });
     m.on('click', (e: L.LeafletMouseEvent) => {
       const state = current.current;
@@ -282,8 +317,49 @@ export function SurveyMap(props: Props) {
   useEffect(() => {
     const m = map.current;
     if (!m) return;
+    if (props.heading == null || locked) {
+      if (m.getHeadingUp()) m.stopHeadingUp();
+      return;
+    }
+    m.setHeading(props.heading);
+  }, [props.heading, locked]);
+  useEffect(() => {
+    // Editing and point picking convert screen points to farm coordinates: keep the map north-up there.
+    const m = map.current;
+    if (!m) return;
+    m.options.touchRotate = !locked;
+    if (locked) {
+      if (m.getHeadingUp()) m.stopHeadingUp();
+      if (m.getBearing() !== 0) m.setBearing(0);
+    }
+  }, [locked]);
+  useEffect(() => {
+    if (props.northToken) map.current?.setBearing(0);
+  }, [props.northToken]);
+  useEffect(() => {
+    const m = map.current;
+    const route = props.route;
+    if (!m || !route || route.length < 2) return;
+    const group = L.layerGroup().addTo(m);
+    const line = route.map((p) => [p.lat, p.lng] as [number, number]);
+    L.polyline(line, { color: '#fff', weight: 10, opacity: 0.95, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    L.polyline(line, { color: '#1f5fbf', weight: 5.5, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    const end = (p: Point, fill: string) =>
+      L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 3, fillColor: fill, fillOpacity: 1, interactive: false }).addTo(group);
+    const gap = props.routeAccess;
+    if (gap && gap.length === 2)
+      L.polyline(gap.map((p) => [p.lat, p.lng] as [number, number]), { color: '#5b5b5b', weight: 3, dashArray: '2 7', interactive: false, lineCap: 'round' }).addTo(group);
+    end(route[0], '#fff').setStyle({ color: '#1f5fbf' });
+    end(route[route.length - 1], '#1f5fbf');
+    return () => {
+      group.remove();
+    };
+  }, [props.route, props.routeAccess]);
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
     return mountBackground(L, m, base, setTiles, {
-      aerial: '/assets/beersheba-ortho-2015.jpg', satellite: '/assets/negev-s2-20261122.jpg',
+      aerial: '/assets/beersheba-ortho-2015.jpg', satellite: '/assets/negev-s2-20261122.jpg', farm: '/assets/farm-s2-20261122.jpg',
     }, setCredit);
   }, [base, props.online, reload]);
   useEffect(() => {
@@ -532,13 +608,29 @@ export function SurveyMap(props: Props) {
       )}
       <div className="survey-map-credit">
         <span className="farm-source-credit">
-          {isDemo && <span>נתוני חווה לדוגמה · </span>}
-          <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          {base === 'satellite' ? (
+            <span dir="auto">
+              {credit.includes('Sentinel data 2026')
+                ? credit.includes('EOxCloudless') ? 'לוויין: Sentinel-2 22.11.2026 · EOX' : 'לוויין: Sentinel-2, 22.11.2026'
+                : 'לוויין: EOxCloudless (EOX)'}{' '}
+              <button type="button" className="farm-sources-toggle" aria-expanded={sourcesOpen} onClick={() => setSourcesOpen((v) => !v)}>
+                מקורות
+              </button>
+            </span>
+          ) : (
+            <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          )}
         </span>
         <span className="survey-distance" style={{ width: scale.width }} aria-label={'קנה מידה ' + scale.label}>
           {scale.label}
         </span>
       </div>
+      {sourcesOpen && base === 'satellite' && (
+        <div className="farm-sources-pop" role="dialog" aria-label="מקורות תצלום הלוויין">
+          <span dir="auto" dangerouslySetInnerHTML={{__html: credit}} />
+          <button type="button" aria-label="סגירה" onClick={() => setSourcesOpen(false)}>×</button>
+        </div>
+      )}
     </div>
   );
 }
