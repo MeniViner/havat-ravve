@@ -103,7 +103,7 @@ try {
     await p.goto(base + '/app/manage/inbox/demo-c-wa');
     await p.getByText('איך הפונה מעדיף שיחזרו אליו: בוואטסאפ').waitFor();
     await p.getByRole('button', { name: 'מענה בוואטסאפ' }).waitFor();
-    assert.equal(await p.getByRole('button', { name: 'התקשרות' }).count(), 0);
+    await p.getByRole('button', { name: 'התקשרות' }).waitFor(); // the preference is a label, not a restriction: every action the contact details allow stays
     assert.equal(await p.getByLabel('תשובה באפליקציה').count(), 0);
     await p.screenshot({ path: shots + '/inq-8-manager-whatsapp.png' });
     await p.goto(base + '/app/manage/inbox/demo-c-anon');

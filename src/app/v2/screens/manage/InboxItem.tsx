@@ -101,7 +101,7 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
       {contactPhoneOk(phone) && (
         <div className="manage-replies">
           <Button icon="message" onClick={() => ext(waUrl(phone, `שלום ${firstName(name)}, `))}>מענה בוואטסאפ</Button>
-          {contact?.method !== 'whatsapp' && <Button variant="outline" icon="phone" onClick={() => ext(telUrl(phone))}>התקשרות</Button>}
+          <Button variant="outline" icon="phone" onClick={() => ext(telUrl(phone))}>התקשרות</Button>
         </div>
       )}
       {!handled && <span className="k-meta">אחרי שעניתם, מסמנים "טופל" והפנייה יורדת מהתור. היא נשארת ב"מה שטופל".</span>}
