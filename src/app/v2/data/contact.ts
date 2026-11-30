@@ -77,6 +77,6 @@ export const useContactGuest = (id: string) => useDoc<ContactGuest>('contact_peo
 export const useContactGuests = () => useList<ContactGuest>('contact_people', { where: [['accountUid', '==', '']] });
 /** Display projection for the manager directory. A correspondence record cannot sign in or acquire roles. */
 export function directoryGuest(c: ContactGuest): Profile {
-  return { uid: c.id, customerNumber: c.customerNumber ?? 0, displayName: 'אורח מפנייה', phone: c.method === 'phone' ? c.reply : '',
+  return { uid: c.id, customerNumber: c.customerNumber ?? 0, displayName: 'אורח מפנייה', phone: c.method === 'phone' || c.method === 'whatsapp' ? c.reply : '',
     email: c.method === 'email' ? c.reply : '', role: 'guest', status: 'active', acceptedTermsAt: '', createdAt: c.createdAt, updatedAt: c.createdAt };
 }

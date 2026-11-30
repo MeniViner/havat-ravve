@@ -2,7 +2,7 @@
 import { Firestore, isContention, type Env } from './firestore';
 import { verifyIdToken } from './idtoken';
 
-type Input = { id: string; subject: string; message: string; method: 'email' | 'phone' | 'app'; reply: string };
+type Input = { id: string; subject: string; message: string; method: 'email' | 'phone' | 'whatsapp' | 'app'; reply: string };
 function input(value: unknown): Input | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
@@ -13,7 +13,7 @@ function input(value: unknown): Input | null {
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) || !subject || !message) return null;
   if (v.method === 'app' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) && subject && message) return { id, subject, message, method: 'app', reply: '' };
   if (v.method === 'email' && /^[^\s@?&/#]+@[^\s@?&/#]+\.[^\s@?&/#]+$/.test(reply)) return { id, subject, message, method: 'email', reply };
-  if (v.method === 'phone' && reply.length <= 25 && /^\+?[\d(). -]+$/.test(reply) && /^\d{9,15}$/.test(reply.replace(/\D/g, ''))) return { id, subject, message, method: 'phone', reply };
+  if ((v.method === 'phone' || v.method === 'whatsapp') && reply.length <= 25 && /^\+?[\d(). -]+$/.test(reply) && /^\d{9,15}$/.test(reply.replace(/\D/g, ''))) return { id, subject, message, method: v.method, reply };
   return null;
 }
 

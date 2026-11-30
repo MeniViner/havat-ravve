@@ -244,7 +244,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export type NotificationType = 'visit' | 'donation' | 'join' | 'order' | 'receipt' | 'tab' | 'claim' | 'contact';
 /** method 'app': the sender asked to be answered inside the app (signed in, accountUid is the verified account). subject/message are copied only on records made after on-site replies; older records have none and stay manager-only. */
-export type ContactGuest = { id: string; accountUid: string; customerNumber?: number; method: 'email' | 'phone' | 'app'; reply: string; createdAt: string; subject?: string; message?: string;
+export type ContactGuest = { id: string; accountUid: string; customerNumber?: number; method: 'email' | 'phone' | 'whatsapp' | 'app'; reply: string; createdAt: string; subject?: string; message?: string;
   /** true only on inquiries the Worker created for a verified signed-in sender who chose "answer me in the app". Gates the requester's read access and managers' in-app answers; older linked records never have it. */ inAppAccess?: boolean };
 /** A manager's answer to an inquiry made by a signed-in account. accountUid is copied from the inquiry so only that account (and managers) can read it. */
 export type ContactReply = { id: string; contactId: string; accountUid: string; text: string; by: Actor; createdAt: string };

@@ -42,6 +42,14 @@ assert.equal((await send(second)).status, 204);
 assert.equal(Number((await read('counters/users')).fields.value.integerValue), before + 2); // same typed address never merges strangers
 assert.equal((await send({ ...data, id: randomUUID(), method: 'phone', reply: '050-000-0011' })).status, 204);
 assert.equal((await send(data, { authorization: 'Bearer invalid-test-token' })).status, 401);
+// WhatsApp as a reply choice: same number rules as phone, stored as chosen, no account link
+const wa = { ...data, id: randomUUID(), method: 'whatsapp', reply: '050-000-0012' };
+assert.equal((await send({ ...wa, reply: 'abc' })).status, 400);
+assert.equal((await send({ ...wa, reply: '123' })).status, 400);
+assert.equal((await send(wa)).status, 204);
+const waStored = (await read('contact_people/contact-' + wa.id)).fields;
+assert.equal(waStored.method.stringValue, 'whatsapp'); assert.equal(waStored.reply.stringValue, '050-000-0012'); assert.equal(waStored.accountUid.stringValue, ''); assert.equal(waStored.inAppAccess, undefined);
+assert.equal((await send({ ...data, id: randomUUID(), method: 'sms', reply: '050-000-0012' })).status, 400);
 // "answer me in the app": only the verified signed-in account itself, never anonymous
 const app = { ...data, id: randomUUID(), method: 'app', reply: '' };
 assert.equal((await send(app)).status, 401);

@@ -43,7 +43,7 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
   if (loading) return <Loading back={INBOX} />;
   if (!n || n.type !== 'contact') return <NotFound back={INBOX} title="הפנייה לא נמצאה" />;
   const name = sender?.displayName || (contact ? 'אורח מפנייה' : '');
-  const phone = n.contactId ? (contact?.method === 'phone' ? contact.reply : '') : sender?.phone || '';
+  const phone = n.contactId ? (contact?.method === 'phone' || contact?.method === 'whatsapp' ? contact.reply : '') : sender?.phone || '';
   const handled = !!n.handled;
   const toggle = async () => {
     const ok = await run(() => setHandled(n, ctx.actor, !handled), { text: handled ? 'חזר לתור' : 'סומן טופל', undo: () => setHandled(n, ctx.actor, handled) });
@@ -79,7 +79,7 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
           : contact ? <Row minHeight={58} leading={<Avatar name={name} />} title={name} meta={<bdi>{contact.reply}</bdi>} onClick={() => go(`/manage/people/contact/${contact.id}`)} />
           : <Row minHeight={58} title={<span className="k-soft" style={{ fontWeight: 400 }}>פרטי השולח אינם זמינים</span>} />}
       </ListCard>
-      {contact && <span className="k-meta">איך הפונה מעדיף שיחזרו אליו: {contact.method === 'app' ? 'באפליקציה (מחובר לחשבון)' : contact.method === 'email' ? 'במייל' : 'בטלפון'}</span>}
+      {contact && <span className="k-meta">איך הפונה מעדיף שיחזרו אליו: {contact.method === 'app' ? 'באפליקציה (מחובר לחשבון)' : contact.method === 'email' ? 'במייל' : contact.method === 'whatsapp' ? 'בוואטסאפ' : 'בטלפון'}</span>}
       {contact?.accountUid && contact.inAppAccess && (
         <ListCard aria-label="תשובות באפליקציה" title="תשובות באפליקציה">
           {replies.map((r) => <Row key={r.id} minHeight={58} title={r.text} meta={`${firstName(r.by.name)} · ${agoLong(r.createdAt)}`} />)}
@@ -101,7 +101,7 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
       {contactPhoneOk(phone) && (
         <div className="manage-replies">
           <Button icon="message" onClick={() => ext(waUrl(phone, `שלום ${firstName(name)}, `))}>מענה בוואטסאפ</Button>
-          <Button variant="outline" icon="phone" onClick={() => ext(telUrl(phone))}>התקשרות</Button>
+          {contact?.method !== 'whatsapp' && <Button variant="outline" icon="phone" onClick={() => ext(telUrl(phone))}>התקשרות</Button>}
         </div>
       )}
       {!handled && <span className="k-meta">אחרי שעניתם, מסמנים "טופל" והפנייה יורדת מהתור. היא נשארת ב"מה שטופל".</span>}

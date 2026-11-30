@@ -45,6 +45,17 @@ try {
     await p.getByRole('button', { name: 'התחברות לקבלת תשובה באפליקציה' }).waitFor();
     assert.equal(await p.getByRole('radio', { name: 'באפליקציה' }).count() + await p.getByRole('button', { name: 'באפליקציה', exact: true }).count(), 0);
     await p.screenshot({ path: shots + '/inq-1-signed-out.png' });
+    // WhatsApp choice: its own number field, saved as chosen
+    await p.getByRole('button', { name: 'וואטסאפ', exact: true }).last().click();
+    await p.getByLabel('מספר וואטסאפ למענה').waitFor();
+    await p.getByLabel('נושא').fill('שאלה לגבי ביקור');
+    await p.getByLabel('ההודעה שלך').fill('אפשר לבוא עם כלב?');
+    await p.getByLabel('מספר וואטסאפ למענה').fill('050-000-0012');
+    await p.screenshot({ path: shots + '/inq-7-whatsapp-choice.png' });
+    await p.getByRole('button', { name: 'שליחת הפנייה' }).click();
+    await p.getByText('אפשר לחזור אליך בוואטסאפ שהזנת.').waitFor();
+    const sentWa = await p.evaluate(() => stationQA.items('contact_people').filter((c) => c.subject === 'שאלה לגבי ביקור'));
+    assert.equal(sentWa.length, 1); assert.equal(sentWa[0].method, 'whatsapp'); assert.equal(sentWa[0].reply, '050-000-0012'); assert.equal(sentWa[0].accountUid, '');
     assert.deepEqual(errors, []); await ctx.close(); }
   // 2. signed in guest: "in the app" is the default, the inquiry is saved linked to the account, then listed under הפניות שלי
   { const { ctx, p, errors } = await page('guest');
@@ -73,6 +84,8 @@ try {
       const at = '2026-11-19T10:20:00+02:00';
       stationQA.set('contact_people', 'demo-c-linked', { accountUid: 'demo-u-michal', inAppAccess: true, method: 'app', reply: '', createdAt: at, subject: 'חניה נגישה', message: 'יש חניה נגישה ליד הכניסה?' });
       stationQA.set('notifications', 'demo-c-linked', { type: 'contact', title: 'חניה נגישה', text: 'יש חניה נגישה ליד הכניסה?', contactId: 'demo-c-linked', refId: 'demo-u-michal', link: '/manage/inbox/demo-c-linked', createdAt: at, handled: false, handledAt: null, handledBy: null });
+      stationQA.set('contact_people', 'demo-c-wa', { accountUid: '', customerNumber: 98, method: 'whatsapp', reply: '050-000-0012', createdAt: at });
+      stationQA.set('notifications', 'demo-c-wa', { type: 'contact', title: 'שאלה לגבי ביקור', text: 'אפשר לבוא עם כלב?', contactId: 'demo-c-wa', refId: 'demo-c-wa', link: '/manage/inbox/demo-c-wa', createdAt: at, handled: false, handledAt: null, handledBy: null });
       stationQA.set('contact_people', 'demo-c-anon', { accountUid: '', customerNumber: 99, method: 'email', reply: 'x@example.invalid', createdAt: at });
       stationQA.set('notifications', 'demo-c-anon', { type: 'contact', title: 'אורח אחר', text: 'שאלה', contactId: 'demo-c-anon', refId: 'demo-c-anon', link: '/manage/inbox/demo-c-anon', createdAt: at, handled: false, handledAt: null, handledBy: null });
     });
@@ -87,6 +100,12 @@ try {
     const rep = await p.evaluate(() => stationQA.items('contact_replies').filter((r) => r.contactId === 'demo-c-linked'));
     assert.equal(rep.length, 1); assert.equal(rep[0].accountUid, 'demo-u-michal'); assert.equal(rep[0].by.uid, 'demo-u-noa');
     assert.equal(await p.evaluate(() => stationQA.doc('notifications/demo-c-linked').handled), false); // answering does not decide "handled"
+    await p.goto(base + '/app/manage/inbox/demo-c-wa');
+    await p.getByText('איך הפונה מעדיף שיחזרו אליו: בוואטסאפ').waitFor();
+    await p.getByRole('button', { name: 'מענה בוואטסאפ' }).waitFor();
+    assert.equal(await p.getByRole('button', { name: 'התקשרות' }).count(), 0);
+    assert.equal(await p.getByLabel('תשובה באפליקציה').count(), 0);
+    await p.screenshot({ path: shots + '/inq-8-manager-whatsapp.png' });
     await p.goto(base + '/app/manage/inbox/demo-c-anon');
     await p.getByText('איך הפונה מעדיף שיחזרו אליו: במייל').waitFor();
     assert.equal(await p.getByLabel('תשובה באפליקציה').count(), 0);

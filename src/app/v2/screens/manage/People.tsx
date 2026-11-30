@@ -293,7 +293,7 @@ export function ContactPersonScreen({ params }: ScreenProps) {
     <PageTitle>אורח מפנייה</PageTitle>
     <DetailList className="manage-dl48">
       <DetailRow term="User ID">{userNumber(item.customerNumber) || 'טרם הוקצה'}</DetailRow>
-      <DetailRow term={item.method === 'email' ? 'מייל למענה' : 'טלפון למענה'}><bdi>{item.reply}</bdi></DetailRow>
+      <DetailRow term={item.method === 'email' ? 'מייל למענה' : item.method === 'whatsapp' ? 'וואטסאפ למענה' : 'טלפון למענה'}><bdi>{item.reply}</bdi></DetailRow>
       <DetailRow term="תאריך פנייה">{tableCell.time(item.createdAt)}</DetailRow>
     </DetailList>
     <LinkCard path={`/manage/inbox/${item.id}`} title="פתיחת ההודעה לחווה" />
