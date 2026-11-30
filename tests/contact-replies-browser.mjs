@@ -102,14 +102,34 @@ try {
     assert.equal(await p.evaluate(() => stationQA.doc('notifications/demo-c-linked').handled), false); // answering does not decide "handled"
     await p.goto(base + '/app/manage/inbox/demo-c-wa');
     await p.getByText('איך הפונה מעדיף שיחזרו אליו: בוואטסאפ').waitFor();
-    await p.getByRole('button', { name: 'מענה בוואטסאפ' }).waitFor();
-    await p.getByRole('button', { name: 'התקשרות' }).waitFor(); // the preference is a label, not a restriction: every action the contact details allow stays
+    // one reply area, all four ways always listed: the preference is a label, not a restriction
+    { const area = await p.locator('main').innerText(); for (const t of ['דרכי מענה', 'וואטסאפ', 'התקשרות', 'מייל', 'באפליקציה']) assert.ok(area.includes(t), t); }
+    await p.getByText('לא נמסרה כתובת מייל').waitFor(); // no address given: said so, not invented
+    await p.getByText('הפונה לא מחובר, אין חשבון לענות בו').waitFor();
     assert.equal(await p.getByLabel('תשובה באפליקציה').count(), 0);
     await p.screenshot({ path: shots + '/inq-8-manager-whatsapp.png' });
     await p.goto(base + '/app/manage/inbox/demo-c-anon');
     await p.getByText('איך הפונה מעדיף שיחזרו אליו: במייל').waitFor();
+    await p.getByText('לא נמסר מספר טלפון').first().waitFor(); await p.getByText('x@example.invalid').first().waitFor();
     assert.equal(await p.getByLabel('תשובה באפליקציה').count(), 0);
     await p.screenshot({ path: shots + '/inq-5-manager-anonymous.png' });
+    // a signed-in sender who preferred the phone: linked, so the in-app answer is available next to the phone actions
+    await p.evaluate(() => {
+      const at = '2026-11-19T10:22:00+02:00';
+      stationQA.set('contact_people', 'demo-c-linkedphone', { accountUid: 'demo-u-michal', inAppAccess: true, method: 'phone', reply: '050-000-0015', createdAt: at, subject: 'שעות פתיחה', message: 'עד מתי פתוח?' });
+      stationQA.set('notifications', 'demo-c-linkedphone', { type: 'contact', title: 'שעות פתיחה', text: 'עד מתי פתוח?', contactId: 'demo-c-linkedphone', refId: 'demo-u-michal', link: '/manage/inbox/demo-c-linkedphone', createdAt: at, handled: false, handledAt: null, handledBy: null });
+      stationQA.set('contact_people', 'demo-c-old', { accountUid: 'demo-u-michal', method: 'email', reply: 'old@example.invalid', createdAt: '2026-11-18T09:00:00+02:00', subject: 'פנייה ישנה', message: 'שאלה ישנה' });
+      stationQA.set('notifications', 'demo-c-old', { type: 'contact', title: 'פנייה ישנה', text: 'שאלה ישנה', contactId: 'demo-c-old', refId: 'demo-u-michal', link: '/manage/inbox/demo-c-old', createdAt: '2026-11-18T09:00:00+02:00', handled: false, handledAt: null, handledBy: null });
+    });
+    await p.goto(base + '/app/manage/inbox/demo-c-linkedphone');
+    await p.getByText('איך הפונה מעדיף שיחזרו אליו: בטלפון').waitFor();
+    await p.getByText('כותבים למטה, הפונה רואה בחשבון שלו').waitFor();
+    await p.getByLabel('תשובה באפליקציה').waitFor();
+    await p.screenshot({ path: shots + '/inq-9-manager-linked-phone.png' });
+    await p.goto(base + '/app/manage/inbox/demo-c-old'); // older linked record: stays private, says why
+    await p.getByText('הפנייה נשלחה לפני שנוספה התכתבות באתר').waitFor();
+    assert.equal(await p.getByLabel('תשובה באפליקציה').count(), 0);
+    await p.screenshot({ path: shots + '/inq-10-manager-old-linked.png' });
     assert.deepEqual(errors, []); await ctx.close(); }
   console.log('PASS on-site inquiry answers (demo data): signed-out explanation, in-app choice, manager answer, account thread, anonymous stays without a reply box');
 } finally { await browser.close(); server.close(); }

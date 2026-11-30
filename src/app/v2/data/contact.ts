@@ -32,7 +32,7 @@ export async function sendFarmContact(id: string, subject: string, message: stri
     const existing = [...demoItems('users'), ...demoItems('contact_people')];
     const customerNumber = 1 + existing.reduce((max, row) => Math.max(max, Number(row.customerNumber) || 0), 0);
     await write.batch([
-      { op: 'set', col: 'contact_people', id: key, data: { accountUid: method === 'app' ? accountUid : '', customerNumber, createdAt, method, reply, subject, message, ...(method === 'app' && accountUid ? { inAppAccess: true } : {}) } },
+      { op: 'set', col: 'contact_people', id: key, data: { accountUid, customerNumber, createdAt, method, reply, subject, message, ...(accountUid ? { inAppAccess: true } : {}) } },
       { op: 'set', col: 'notifications', id: key, data: { type: 'contact', title: subject, text: message, contactId: key, refId: key, link: '/manage/inbox/' + key, createdAt, handled: false, handledAt: null, handledBy: null } },
     ]);
     return;

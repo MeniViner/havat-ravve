@@ -57,16 +57,10 @@ export async function handleContact(req: Request, env: Env) {
       if (!authorization.startsWith('Bearer ')) return response(401);
       let identity;
       try { identity = await verifyIdToken(authorization.slice(7), env, true); } catch { return response(401); }
-      // Only an explicit Google choice for that exact address can link its existing account.
-      if (data.method === 'email' && identity.email.toLowerCase() === data.reply.toLowerCase()) {
-        const p = await fs.get('users', identity.uid);
-        if (p?.data.status === 'active') accountUid = identity.uid;
-      }
-      // "Answer me in the app": only the verified signed-in account itself, never a typed value.
-      if (data.method === 'app') {
-        const p = await fs.get('users', identity.uid);
-        if (p?.data.status === 'active') accountUid = identity.uid;
-      }
+      // A verified Google token of an active account links the inquiry to that account, whatever way of being answered the sender prefers.
+      // The reader of the in-app thread must later sign in as that same uid. A blocked or profile-less account stays anonymous (and cannot choose "app").
+      const p = await fs.get('users', identity.uid);
+      if (p?.data.status === 'active') accountUid = identity.uid;
     }
     if (data.method === 'app' && !accountUid) return response(401);
     const id = 'contact-' + data.id;
@@ -82,7 +76,7 @@ export async function handleContact(req: Request, env: Env) {
         customerNumber = value + 1;
         writes.push(counter ? fs.patch('counters', 'users', { value: customerNumber }, counter.updateTime) : fs.create('counters', 'users', { value: customerNumber }));
       }
-      writes.push(fs.create('contact_people', id, { accountUid, customerNumber, method: data.method, reply: data.reply, createdAt: at, subject: data.subject, message: data.message, ...(data.method === 'app' && accountUid ? { inAppAccess: true } : {}) }));
+      writes.push(fs.create('contact_people', id, { accountUid, customerNumber, method: data.method, reply: data.reply, createdAt: at, subject: data.subject, message: data.message, ...(accountUid ? { inAppAccess: true } : {}) }));
       writes.push(fs.create('notifications', id, { type: 'contact', title: data.subject, text: data.message, refId: accountUid || id,
         contactId: id, link: '/manage/inbox/' + id, createdAt: at, handled: false, handledBy: null, handledAt: null }));
       try { await fs.commit(writes); return response(204); }

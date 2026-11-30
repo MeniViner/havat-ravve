@@ -76,4 +76,15 @@ assert.equal(Number((await read('counters/users')).fields.value.integerValue), c
 assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('blk1') }, authEnv)).status, 401); // blocked account
 assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('nobody') }, authEnv)).status, 401); // no profile
 assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('acct1', { email_verified: false }) }, authEnv)).status, 401);
+// a signed-in sender who prefers phone or WhatsApp is still linked, so the in-app thread is available; the preference stays a label
+for (const method of ['phone', 'whatsapp', 'email']) {
+  const pref = { ...data, id: randomUUID(), method, reply: method === 'email' ? 'typed@example.invalid' : '050-000-0013' };
+  assert.equal((await send(pref, { authorization: 'Bearer ' + tokenFor('acct1') }, authEnv)).status, 204);
+  const f = (await read('contact_people/contact-' + pref.id)).fields;
+  assert.equal(f.accountUid.stringValue, 'acct1'); assert.equal(f.method.stringValue, method); assert.equal(f.reply.stringValue, pref.reply); assert.equal(f.inAppAccess.booleanValue, true); assert.equal(f.customerNumber, undefined);
+}
+// blocked or profile-less accounts with a non-app preference stay anonymous (and never get the marker)
+const anon = { ...data, id: randomUUID(), method: 'phone', reply: '050-000-0014' };
+assert.equal((await send(anon, { authorization: 'Bearer ' + tokenFor('blk1') }, authEnv)).status, 204);
+const af = (await read('contact_people/contact-' + anon.id)).fields; assert.equal(af.accountUid.stringValue, ''); assert.equal(af.inAppAccess, undefined);
 console.log('PASS public farm contact, bounded body, origins, retry, rate limiting and separate guest identities');

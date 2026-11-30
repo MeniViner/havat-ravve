@@ -175,7 +175,7 @@ export function ContactForm({ ctx }: { ctx: GuestCtx }) {
     if (!subject.trim() || !message.trim() || !valid || busy || picking) return;
     setBusy(true);
     try {
-      const token = method === 'app' ? await signedInToken() : method === 'email' && google?.email === reply ? google.token : '';
+      const token = method === 'app' || ctx.profile ? await signedInToken() : method === 'email' && google?.email === reply ? google.token : '';
       await sendFarmContact(submission, subject.trim(), message.trim(), method, reply, token, ctx.profile?.uid || '');
       setSent(true);
     } catch (e) { toast.refused((e as Error).message || 'הפנייה לא אושרה. אפשר לנסות שוב.'); }
@@ -196,6 +196,7 @@ export function ContactForm({ ctx }: { ctx: GuestCtx }) {
       <Button variant="outline" onClick={() => go('/login?next=%2Fcontact')}>התחברות לקבלת תשובה באפליקציה</Button>
     </>}
     <Segmented label="איך לחזור אליך" value={method} onChange={setMethod} options={[...(ctx.profile ? [{ value: 'app' as const, label: 'באפליקציה' }] : []), { value: 'email' as const, label: 'מייל' }, { value: 'phone' as const, label: 'טלפון' }, { value: 'whatsapp' as const, label: 'וואטסאפ' }]} />
+    {ctx.profile && method !== 'app' && <Note>את מחובר, אז התשובה תהיה זמינה גם באפליקציה, בחשבון שלי ← הפניות שלי.</Note>}
     {method === 'app' ? <Note>התשובה תופיע באפליקציה, בחשבון שלי ← הפניות שלי.</Note> : method === 'email' ? <>
       <Field label="כתובת מייל למענה" type="email" ltr maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} error={tried && !valid ? 'צריך כתובת מייל תקינה' : undefined} />
       <Button variant="outline" onClick={choose} disabled={picking || busy}>מילוי המייל עם Google</Button>
