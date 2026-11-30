@@ -73,6 +73,13 @@ export async function runAccountDeletions(env: Env, nowMs = Date.now()): Promise
       await fs.commit(contacts.flatMap((c) => [fs.remove('contact_people', c.id), fs.remove('notifications', c.id)]));
       stats.docs += contacts.length * 2;
     }
+    // Managers' on-site answers to that account's inquiries leave with the account.
+    for (;;) {
+      const replies = await whereEq(fs, 'contact_replies', { accountUid: uid }, 200);
+      if (!replies.length) break;
+      await fs.commit(replies.map((r) => fs.remove('contact_replies', r.id)));
+      stats.docs += replies.length;
+    }
     const writes = await purgeWrites(fs, uid, new Date(nowMs).toISOString());
     try { await fs.commit(writes); }
     catch (e) { stats.note = 'commit failed: ' + (e instanceof FsError ? e.status : 'error'); continue; }
