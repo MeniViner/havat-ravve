@@ -62,6 +62,8 @@ const linked = (await read('contact_people/contact-' + app.id)).fields;
 assert.equal(linked.accountUid.stringValue, 'acct1');
 assert.equal(linked.method.stringValue, 'app');
 assert.equal(linked.customerNumber, undefined);
+assert.equal(linked.inAppAccess.booleanValue, true);
+assert.equal(stored.inAppAccess, undefined); // an anonymous inquiry never gets the in-app marker
 assert.equal(Number((await read('counters/users')).fields.value.integerValue), counterBefore);
 assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('blk1') }, authEnv)).status, 401); // blocked account
 assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('nobody') }, authEnv)).status, 401); // no profile

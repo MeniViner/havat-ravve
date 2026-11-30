@@ -32,7 +32,7 @@ export async function sendFarmContact(id: string, subject: string, message: stri
     const existing = [...demoItems('users'), ...demoItems('contact_people')];
     const customerNumber = 1 + existing.reduce((max, row) => Math.max(max, Number(row.customerNumber) || 0), 0);
     await write.batch([
-      { op: 'set', col: 'contact_people', id: key, data: { accountUid: method === 'app' ? accountUid : '', customerNumber, createdAt, method, reply, subject, message } },
+      { op: 'set', col: 'contact_people', id: key, data: { accountUid: method === 'app' ? accountUid : '', customerNumber, createdAt, method, reply, subject, message, ...(method === 'app' && accountUid ? { inAppAccess: true } : {}) } },
       { op: 'set', col: 'notifications', id: key, data: { type: 'contact', title: subject, text: message, contactId: key, refId: key, link: '/manage/inbox/' + key, createdAt, handled: false, handledAt: null, handledBy: null } },
     ]);
     return;
@@ -57,7 +57,7 @@ export async function sendContactReply(actor: Actor, contact: ContactGuest, text
   const body = text.trim();
   if (!body) throw new Error('צריך לכתוב תשובה.');
   if (body.length > 1000) throw new Error('התשובה ארוכה מדי (עד 1000 תווים).');
-  if (!contact.accountUid) throw new Error('הפנייה הזאת לא קשורה לחשבון, אי אפשר לענות עליה באפליקציה.');
+  if (!contact.accountUid || !contact.inAppAccess) throw new Error('הפנייה הזאת לא קשורה לחשבון, אי אפשר לענות עליה באפליקציה.');
   await write.set('contact_replies', newId('contact_replies'), { contactId: contact.id, accountUid: contact.accountUid, text: body, by: actor, createdAt: nowIso() });
 }
 const byTime = <T extends { createdAt: string }>(a: T, b: T) => a.createdAt.localeCompare(b.createdAt);
@@ -68,7 +68,7 @@ export function useRepliesOf(contactId: string) {
 }
 /** Guest side: this account's linked inquiries and the answers to them (queried by the verified uid, as the rules require). */
 export function useMyInquiries(uid: string) {
-  const inq = useList<ContactGuest>('contact_people', { where: [['accountUid', '==', uid]] }, !!uid);
+  const inq = useList<ContactGuest>('contact_people', { where: [['accountUid', '==', uid], ['inAppAccess', '==', true]] }, !!uid);
   const rep = useList<ContactReply>('contact_replies', { where: [['accountUid', '==', uid]] }, !!uid);
   const items = [...inq.items].sort((a, b) => -byTime(a, b));
   return { loading: inq.loading || rep.loading, items, repliesOf: (id: string) => rep.items.filter((x) => x.contactId === id).sort(byTime) };

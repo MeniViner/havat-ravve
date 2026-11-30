@@ -56,7 +56,7 @@ try {
     await p.getByRole('button', { name: 'שליחת הפנייה' }).click();
     await p.getByText('הפנייה נשלחה').waitFor();
     const saved = await p.evaluate(() => stationQA.items('contact_people').filter((c) => c.subject === 'חניה נגישה'));
-    assert.equal(saved.length, 1); assert.equal(saved[0].accountUid, 'demo-u-michal'); assert.equal(saved[0].method, 'app'); assert.equal(saved[0].reply, '');
+    assert.equal(saved.length, 1); assert.equal(saved[0].accountUid, 'demo-u-michal'); assert.equal(saved[0].method, 'app'); assert.equal(saved[0].inAppAccess, true); assert.equal(saved[0].reply, '');
     // the manager's answer (written by the manager screen, checked in step 3) arrives as a record linked to the same account
     await p.evaluate((id) => stationQA.set('contact_replies', 'demo-r1', { contactId: id, accountUid: 'demo-u-michal', text: 'כן, יש חניה נגישה מול הכניסה.', by: { uid: 'demo-u-noa', name: 'נועה שחר' }, createdAt: '2026-11-19T10:25:00+02:00' }), saved[0].id);
     await p.goto(base + '/app/me/inquiries');
@@ -71,7 +71,7 @@ try {
     await p.goto(base + '/app/manage');
     await p.evaluate(() => {
       const at = '2026-11-19T10:20:00+02:00';
-      stationQA.set('contact_people', 'demo-c-linked', { accountUid: 'demo-u-michal', method: 'app', reply: '', createdAt: at, subject: 'חניה נגישה', message: 'יש חניה נגישה ליד הכניסה?' });
+      stationQA.set('contact_people', 'demo-c-linked', { accountUid: 'demo-u-michal', inAppAccess: true, method: 'app', reply: '', createdAt: at, subject: 'חניה נגישה', message: 'יש חניה נגישה ליד הכניסה?' });
       stationQA.set('notifications', 'demo-c-linked', { type: 'contact', title: 'חניה נגישה', text: 'יש חניה נגישה ליד הכניסה?', contactId: 'demo-c-linked', refId: 'demo-u-michal', link: '/manage/inbox/demo-c-linked', createdAt: at, handled: false, handledAt: null, handledBy: null });
       stationQA.set('contact_people', 'demo-c-anon', { accountUid: '', customerNumber: 99, method: 'email', reply: 'x@example.invalid', createdAt: at });
       stationQA.set('notifications', 'demo-c-anon', { type: 'contact', title: 'אורח אחר', text: 'שאלה', contactId: 'demo-c-anon', refId: 'demo-c-anon', link: '/manage/inbox/demo-c-anon', createdAt: at, handled: false, handledAt: null, handledBy: null });

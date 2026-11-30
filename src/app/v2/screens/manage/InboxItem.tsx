@@ -30,7 +30,7 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
   const run = useRun();
   const ext = useExternal();
   const remove = useRemove();
-  const replies = useRepliesOf(contact?.accountUid ? contact.id : '').items;
+  const replies = useRepliesOf(contact?.accountUid && contact.inAppAccess ? contact.id : '').items;
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   // "3 כרטיסים לפסטיבל הסתיו": the sender's nearest upcoming order, as on their own home screen (U1)
@@ -80,13 +80,13 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
           : <Row minHeight={58} title={<span className="k-soft" style={{ fontWeight: 400 }}>פרטי השולח אינם זמינים</span>} />}
       </ListCard>
       {contact && <span className="k-meta">איך הפונה מעדיף שיחזרו אליו: {contact.method === 'app' ? 'באפליקציה (מחובר לחשבון)' : contact.method === 'email' ? 'במייל' : 'בטלפון'}</span>}
-      {contact?.accountUid && (
+      {contact?.accountUid && contact.inAppAccess && (
         <ListCard aria-label="תשובות באפליקציה" title="תשובות באפליקציה">
           {replies.map((r) => <Row key={r.id} minHeight={58} title={r.text} meta={`${firstName(r.by.name)} · ${agoLong(r.createdAt)}`} />)}
           {!replies.length && <li className="k-note">עוד לא נשלחה תשובה. הפונה יראה אותה בחשבון שלו, בפניות שלי.</li>}
         </ListCard>
       )}
-      {contact?.accountUid && (
+      {contact?.accountUid && contact.inAppAccess && (
         <>
           <TextAreaField label="תשובה באפליקציה" maxLength={1000} height={96} value={draft} onChange={(e) => setDraft(e.target.value)} />
           <Button icon="message" disabled={sending || !draft.trim()} onClick={async () => {

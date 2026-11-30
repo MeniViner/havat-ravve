@@ -770,12 +770,12 @@ service cloud.firestore {
    allow delete: if isManager();
   }
   // The write-only contact Worker creates correspondence records. Only managers can read their reply details.
-  // A signed-in account reads only inquiries the Worker linked to its own verified uid; anonymous and older records stay manager-only.
-  match /contact_people/{id} { allow read: if isManager() || (signed() && resource.data.get('accountUid', '') != '' && resource.data.accountUid == uid()); }
+  // A signed-in account reads only inquiries the Worker created for it with inAppAccess (a verified sender who chose "answer me in the app"); anonymous records and older email-linked ones stay manager-only.
+  match /contact_people/{id} { allow read: if isManager() || (signed() && resource.data.get('inAppAccess', false) == true && resource.data.get('accountUid', '') != '' && resource.data.accountUid == uid()); }
   // A manager's on-site answer. accountUid must equal the inquiry's linked account, so an answer to an anonymous inquiry can't be written; no edits.
   match /contact_replies/{id} {
    allow read: if isManager() || (signed() && resource.data.accountUid == uid());
-   allow create: if isManager() && incoming().keys().hasOnly(['contactId','accountUid','text','by','createdAt']) && str(incoming().text, 1000) && incoming().text.size() > 0 && str(incoming().contactId, 80) && actorOk(incoming().by) && isoTime(incoming().createdAt) && incoming().accountUid != '' && get(/databases/$(database)/documents/contact_people/$(incoming().contactId)).data.get('accountUid', '') == incoming().accountUid;
+   allow create: if isManager() && incoming().keys().hasOnly(['contactId','accountUid','text','by','createdAt']) && str(incoming().text, 1000) && incoming().text.size() > 0 && str(incoming().contactId, 80) && actorOk(incoming().by) && isoTime(incoming().createdAt) && incoming().accountUid != '' && get(/databases/$(database)/documents/contact_people/$(incoming().contactId)).data.get('accountUid', '') == incoming().accountUid && get(/databases/$(database)/documents/contact_people/$(incoming().contactId)).data.get('inAppAccess', false) == true;
    allow update: if false;
    allow delete: if isManager();
   }

@@ -13,7 +13,8 @@ const now = new Date().toISOString();
 const ctx = (uid) => env.authenticatedContext(uid, { email: uid + '@example.invalid', email_verified: true, firebase: { sign_in_provider: 'google.com' } }).firestore();
 const profile = (uid, role, status = 'active') => ({ uid, displayName: uid, email: uid + '@example.invalid', phone: '0500000000', role, status, customerNumber: 3, fields: {}, acceptedTermsAt: now, createdAt: now, updatedAt: now });
 const mgr = ctx('m'), owner = ctx('g'), other = ctx('h'), blocked = ctx('b');
-const person = (accountUid) => ({ accountUid, customerNumber: 7, method: accountUid ? 'app' : 'email', reply: accountUid ? '' : 'x@example.invalid', createdAt: now, subject: 'נושא', message: 'הודעה' });
+const person = (accountUid, extra = {}) => ({ accountUid, customerNumber: 7, method: accountUid ? 'app' : 'email', reply: accountUid ? '' : 'x@example.invalid', createdAt: now, subject: 'נושא', message: 'הודעה', ...(accountUid ? { inAppAccess: true } : {}), ...extra });
+const oldLinked = { accountUid: 'g', method: 'email', reply: 'g@example.invalid', createdAt: now }; // linked by the earlier email-match flow: no inAppAccess marker
 const reply = (contactId, accountUid, extra = {}) => ({ contactId, accountUid, text: 'תשובה', by: { uid: 'm', name: 'm' }, createdAt: now, ...extra });
 try {
   await env.withSecurityRulesDisabled(async (c) => {
@@ -22,6 +23,9 @@ try {
     await setDoc(doc(a, 'users/b'), profile('b', 'guest', 'blocked'));
     await setDoc(doc(a, 'contact_people/linked'), person('g'));
     await setDoc(doc(a, 'contact_people/anon'), person(''));
+    await setDoc(doc(a, 'contact_people/old'), oldLinked);
+    await setDoc(doc(a, 'contact_people/falseflag'), person('g', { inAppAccess: false }));
+    await setDoc(doc(a, 'contact_replies/rold'), reply('old', 'g'));
     await setDoc(doc(a, 'notifications/linked'), { type: 'contact', title: 'נושא', text: 'הודעה', contactId: 'linked', refId: 'g', link: '/manage/inbox/linked', createdAt: now, handled: true, handledBy: { uid: 'm', name: 'm' }, handledAt: now });
     await setDoc(doc(a, 'contact_replies/r1'), reply('linked', 'g'));
   });
@@ -31,8 +35,7 @@ try {
   await assertFails(getDoc(doc(other, 'contact_people/linked')));
   await assertFails(getDoc(doc(owner, 'contact_people/anon')));
   await assertFails(getDoc(doc(blocked, 'contact_people/linked')));
-  await assertSucceeds(getDocs(query(collection(owner, 'contact_people'), where('accountUid', '==', 'g'))));
-  await assertFails(getDocs(query(collection(other, 'contact_people'), where('accountUid', '==', 'g'))));
+  
   await assertFails(getDocs(collection(owner, 'contact_people')));
   await assertFails(getDocs(query(collection(owner, 'contact_people'), where('accountUid', '==', ''))));
   // what the linked account does NOT get: the managers' notification (handled state, who handled it) and everything of other senders
@@ -40,6 +43,15 @@ try {
   await assertFails(getDocs(query(collection(owner, 'notifications'), where('refId', '==', 'g'))));
   await assertFails(getDocs(query(collection(owner, 'contact_people'), where('accountUid', 'in', ['g', 'h']))));
   await assertFails(getDocs(query(collection(owner, 'contact_people'), where('customerNumber', '==', 7))));
+  // older email-linked inquiries (no marker) and unmarked/false ones do not silently become readable, even by their own account
+  await assertFails(getDoc(doc(owner, 'contact_people/old')));
+  await assertFails(getDoc(doc(owner, 'contact_people/falseflag')));
+  await assertSucceeds(getDoc(doc(mgr, 'contact_people/old')));
+  await assertFails(getDocs(query(collection(owner, 'contact_people'), where('accountUid', '==', 'g'))));
+  await assertSucceeds(getDocs(query(collection(owner, 'contact_people'), where('accountUid', '==', 'g'), where('inAppAccess', '==', true))));
+  await assertFails(getDocs(query(collection(other, 'contact_people'), where('accountUid', '==', 'g'), where('inAppAccess', '==', true))));
+  await assertFails(setDoc(doc(mgr, 'contact_replies/toold'), reply('old', 'g'))); // managers cannot add in-app answers to an old linked record
+  await assertFails(setDoc(doc(mgr, 'contact_replies/tofalse'), reply('falseflag', 'g')));
   // reading answers
   await assertSucceeds(getDoc(doc(owner, 'contact_replies/r1')));
   await assertSucceeds(getDoc(doc(mgr, 'contact_replies/r1')));

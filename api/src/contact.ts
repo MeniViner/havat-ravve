@@ -82,7 +82,7 @@ export async function handleContact(req: Request, env: Env) {
         customerNumber = value + 1;
         writes.push(counter ? fs.patch('counters', 'users', { value: customerNumber }, counter.updateTime) : fs.create('counters', 'users', { value: customerNumber }));
       }
-      writes.push(fs.create('contact_people', id, { accountUid, customerNumber, method: data.method, reply: data.reply, createdAt: at, subject: data.subject, message: data.message }));
+      writes.push(fs.create('contact_people', id, { accountUid, customerNumber, method: data.method, reply: data.reply, createdAt: at, subject: data.subject, message: data.message, ...(data.method === 'app' && accountUid ? { inAppAccess: true } : {}) }));
       writes.push(fs.create('notifications', id, { type: 'contact', title: data.subject, text: data.message, refId: accountUid || id,
         contactId: id, link: '/manage/inbox/' + id, createdAt: at, handled: false, handledBy: null, handledAt: null }));
       try { await fs.commit(writes); return response(204); }
