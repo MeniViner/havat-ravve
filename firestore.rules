@@ -770,7 +770,15 @@ service cloud.firestore {
    allow delete: if isManager();
   }
   // The write-only contact Worker creates correspondence records. Only managers can read their reply details.
-  match /contact_people/{id} { allow read: if isManager(); }
+  // A signed-in account reads only inquiries the Worker linked to its own verified uid; anonymous and older records stay manager-only.
+  match /contact_people/{id} { allow read: if isManager() || (signed() && resource.data.get('accountUid', '') != '' && resource.data.accountUid == uid()); }
+  // A manager's on-site answer. accountUid must equal the inquiry's linked account, so an answer to an anonymous inquiry can't be written; no edits.
+  match /contact_replies/{id} {
+   allow read: if isManager() || (signed() && resource.data.accountUid == uid());
+   allow create: if isManager() && incoming().keys().hasOnly(['contactId','accountUid','text','by','createdAt']) && str(incoming().text, 1000) && incoming().text.size() > 0 && str(incoming().contactId, 80) && actorOk(incoming().by) && isoTime(incoming().createdAt) && incoming().accountUid != '' && get(/databases/$(database)/documents/contact_people/$(incoming().contactId)).data.get('accountUid', '') == incoming().accountUid;
+   allow update: if false;
+   allow delete: if isManager();
+  }
   match /notifications/{id} {
    allow read: if isManager();
    allow create: if signed() && incoming().keys().hasOnly(['type','title','text','link','refId','createdAt','handled','handledBy','handledAt']) && incoming().type in ['visit','donation','join','order','receipt','tab','claim','contact'] && str(incoming().title, 200) && str(incoming().text, 500) && str(incoming().link, 300) && str(incoming().refId, 80) && (incoming().type != 'contact' || (incoming().refId == uid() && incoming().link == '/manage/inbox' && incoming().title.size() > 0 && incoming().text.size() > 0 && isoTime(incoming().createdAt))) && incoming().handled == false && incoming().handledBy == null && incoming().handledAt == null;

@@ -21,7 +21,7 @@ import type { GuestCtx } from './data';
 import { GuestHome, EventPage } from './home';
 import { OrderPage, PayPage } from './order';
 import { TicketsPage, OrderDetail, PastPage } from './tickets';
-import { AccountPage, SignInPage, ItemsPage, EditPage, MessagesPage, VisitPage, DonationPage, StallPage } from './account';
+import { AccountPage, InquiriesPage, SignInPage, ItemsPage, EditPage, MessagesPage, VisitPage, DonationPage, StallPage } from './account';
 import { PublicVendorRegistration } from '../vendor/registration';
 import { VisitForm, DonateForm, ContactForm } from './forms';
 import { TermsPage, DeleteAccountPage } from './pages';
@@ -52,6 +52,7 @@ export function guestScreen(route: string, ctx: GuestCtx): ReactNode | null {
   if (!ctx.team && route === '/me/appearance') return ctx.profile ? <AppearanceScreen parent="/me/account" /> : <AccountPage {...p} />;
   if (!ctx.team && route === '/me/edit') return <EditPage {...p} />;
   if (route === '/me/messages') return <MessagesPage {...p} />;
+  if (route === '/me/inquiries') return <InquiriesPage {...p} />;
   if (route === '/visit') return <VisitForm {...p} />;
   if (route === '/donate') return <DonateForm {...p} />;
   if (route === '/contact') return <ContactForm {...p} />;

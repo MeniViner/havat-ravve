@@ -15,7 +15,7 @@ import { registrationQuestions, answersFor, missingAnswers } from '../../data/sy
 import { RegistrationQuestions, RegistrationTerms, BirthYearField } from '../system/fields';
 import type { Settings } from '../../../types';
 import { type GuestCtx, paths, useSignIn, useReceiptChoice, saveReceipt, payWays } from './data';
-import { chooseReplyAccount, sendFarmContact, type ReplyAccount } from '../../data/contact';
+import { chooseReplyAccount, sendFarmContact, signedInToken, type ReplyAccount } from '../../data/contact';
 import { StepperCard, TotalBlock, ReceiptSelect, Note } from './parts';
 
 // ---------- the date picker (U8) ----------
@@ -151,7 +151,7 @@ export function ContactLinks({ settings, message }: { settings: Settings; messag
 export function ContactForm({ ctx }: { ctx: GuestCtx }) {
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
-  const [method, setMethod] = useState<'email' | 'phone'>('email');
+  const [method, setMethod] = useState<'email' | 'phone' | 'app'>(ctx.profile ? 'app' : 'email');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [google, setGoogle] = useState<ReplyAccount>();
@@ -162,8 +162,8 @@ export function ContactForm({ ctx }: { ctx: GuestCtx }) {
   const [tried, setTried] = useState(false);
   const toast = useToast();
   const leave = () => back(param('from') === 'team' ? paths(ctx).account : '/');
-  const reply = (method === 'email' ? email : phone).trim();
-  const valid = method === 'phone' ? contactPhoneOk(reply) : /^[^\s@?&/#]+@[^\s@?&/#]+\.[^\s@?&/#]+$/.test(reply);
+  const reply = method === 'app' ? '' : (method === 'email' ? email : phone).trim();
+  const valid = method === 'app' ? !!ctx.profile : method === 'phone' ? contactPhoneOk(reply) : /^[^\s@?&/#]+@[^\s@?&/#]+\.[^\s@?&/#]+$/.test(reply);
   const choose = async () => {
     setPicking(true);
     try { const account = await chooseReplyAccount(); setGoogle(account); setEmail(account.email); }
@@ -175,15 +175,15 @@ export function ContactForm({ ctx }: { ctx: GuestCtx }) {
     if (!subject.trim() || !message.trim() || !valid || busy || picking) return;
     setBusy(true);
     try {
-      const token = method === 'email' && google?.email === reply ? google.token : '';
-      await sendFarmContact(submission, subject.trim(), message.trim(), method, reply, token);
+      const token = method === 'app' ? await signedInToken() : method === 'email' && google?.email === reply ? google.token : '';
+      await sendFarmContact(submission, subject.trim(), message.trim(), method, reply, token, ctx.profile?.uid || '');
       setSent(true);
     } catch (e) { toast.refused((e as Error).message || 'הפנייה לא אושרה. אפשר לנסות שוב.'); }
     finally { setBusy(false); }
   };
   if (sent) return <AppScreen variant="form" gap={14}>
     <FormHeader title="הודעות לחווה" cancelLabel="סגירה" onCancel={leave} />
-    <EmptyState variant="done" title="הפנייה נשלחה" text={`אפשר לחזור אליך ב${method === 'email' ? 'מייל' : 'טלפון'} שהזנת.`} action={<Button variant="outline" onClick={leave}>חזרה</Button>} />
+    <EmptyState variant="done" title="הפנייה נשלחה" text={method === 'app' ? 'התשובה תופיע באפליקציה, בחשבון שלי ← הפניות שלי.' : `אפשר לחזור אליך ב${method === 'email' ? 'מייל' : 'טלפון'} שהזנת.`} action={<Button variant="outline" onClick={method === 'app' ? () => go(paths(ctx).account) : leave}>{method === 'app' ? 'לחשבון שלי' : 'חזרה'}</Button>} />
   </AppScreen>;
   return <AppScreen variant="form" gap={14} bar={<BottomBar><Button size="bar" grow disabled={busy || picking} onClick={send}>שליחת הפנייה</Button></BottomBar>}>
     <FormHeader title="הודעות לחווה" onCancel={leave} />
@@ -191,8 +191,12 @@ export function ContactForm({ ctx }: { ctx: GuestCtx }) {
     <Field label="נושא" maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)} error={tried && !subject.trim() ? 'צריך למלא נושא' : undefined} />
     <TextAreaField label="ההודעה שלך" maxLength={500} height={120} value={message} onChange={(e) => setMessage(e.target.value)} error={tried && !message.trim() ? 'צריך לכתוב הודעה' : undefined} />
     <span className="guest-sub">איך לחזור אליך?</span>
-    <Segmented label="איך לחזור אליך" value={method} onChange={setMethod} options={[{ value: 'email', label: 'מייל' }, { value: 'phone', label: 'טלפון' }]} />
-    {method === 'email' ? <>
+    {!ctx.profile && <>
+      <Note>כדי לראות תשובה באפליקציה צריך להתחבר. אם לא רוצים להתחבר, אפשר לבחור כאן איך להחזיר אליך תשובה, במייל או בטלפון. הבחירה שלך תופיע לצוות החווה.</Note>
+      <Button variant="outline" onClick={() => go('/login?next=%2Fcontact')}>התחברות לקבלת תשובה באפליקציה</Button>
+    </>}
+    <Segmented label="איך לחזור אליך" value={method} onChange={setMethod} options={[...(ctx.profile ? [{ value: 'app' as const, label: 'באפליקציה' }] : []), { value: 'email' as const, label: 'מייל' }, { value: 'phone' as const, label: 'טלפון' }]} />
+    {method === 'app' ? <Note>התשובה תופיע באפליקציה, בחשבון שלי ← הפניות שלי.</Note> : method === 'email' ? <>
       <Field label="כתובת מייל למענה" type="email" ltr maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} error={tried && !valid ? 'צריך כתובת מייל תקינה' : undefined} />
       <Button variant="outline" onClick={choose} disabled={picking || busy}>מילוי המייל עם Google</Button>
     </> : <Field label="מספר טלפון למענה" type="tel" ltr maxLength={25} value={phone} onChange={(e) => setPhone(e.target.value)} error={tried && !valid ? 'צריך מספר טלפון תקין' : undefined} />}

@@ -42,4 +42,28 @@ assert.equal((await send(second)).status, 204);
 assert.equal(Number((await read('counters/users')).fields.value.integerValue), before + 2); // same typed address never merges strangers
 assert.equal((await send({ ...data, id: randomUUID(), method: 'phone', reply: '050-000-0011' })).status, 204);
 assert.equal((await send(data, { authorization: 'Bearer invalid-test-token' })).status, 401);
+// "answer me in the app": only the verified signed-in account itself, never anonymous
+const app = { ...data, id: randomUUID(), method: 'app', reply: '' };
+assert.equal((await send(app)).status, 401);
+assert.equal((await send({ ...app, id: randomUUID(), reply: 'x@example.invalid' })).status, 400);
+assert.equal((await read('contact_people/contact-' + app.id)).fields, undefined);
+const stored = (await read('contact_people/contact-' + data.id)).fields;
+assert.equal(stored.subject.stringValue, data.subject);
+assert.equal(stored.message.stringValue, data.message);
+// a verified Google token for an active account links the inquiry to that account without a customer number
+const seed = (uid, status) => fetch(base + 'users/' + uid, { method: 'PATCH', headers: admin.headers, body: JSON.stringify({ fields: { status: { stringValue: status }, role: { stringValue: 'guest' } } }) });
+await seed('acct1', 'active'); await seed('blk1', 'blocked');
+const tokenFor = (uid, extra = {}) => { const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url'); const now = Math.floor(Date.now() / 1000);
+  return enc({ alg: 'none', typ: 'JWT' }) + '.' + enc({ sub: uid, aud: 'demo-contact-check', iss: 'https://securetoken.google.com/demo-contact-check', iat: now - 5, exp: now + 3600, email: uid + '@example.invalid', email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...extra }) + '.'; };
+const authEnv = { ...env, FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099' };
+const counterBefore = Number((await read('counters/users')).fields.value.integerValue);
+assert.equal((await send(app, { authorization: 'Bearer ' + tokenFor('acct1') }, authEnv)).status, 204);
+const linked = (await read('contact_people/contact-' + app.id)).fields;
+assert.equal(linked.accountUid.stringValue, 'acct1');
+assert.equal(linked.method.stringValue, 'app');
+assert.equal(linked.customerNumber, undefined);
+assert.equal(Number((await read('counters/users')).fields.value.integerValue), counterBefore);
+assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('blk1') }, authEnv)).status, 401); // blocked account
+assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('nobody') }, authEnv)).status, 401); // no profile
+assert.equal((await send({ ...app, id: randomUUID() }, { authorization: 'Bearer ' + tokenFor('acct1', { email_verified: false }) }, authEnv)).status, 401);
 console.log('PASS public farm contact, bounded body, origins, retry, rate limiting and separate guest identities');
