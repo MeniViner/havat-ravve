@@ -22,6 +22,7 @@ try {
     await setDoc(doc(a, 'users/b'), profile('b', 'guest', 'blocked'));
     await setDoc(doc(a, 'contact_people/linked'), person('g'));
     await setDoc(doc(a, 'contact_people/anon'), person(''));
+    await setDoc(doc(a, 'notifications/linked'), { type: 'contact', title: 'נושא', text: 'הודעה', contactId: 'linked', refId: 'g', link: '/manage/inbox/linked', createdAt: now, handled: true, handledBy: { uid: 'm', name: 'm' }, handledAt: now });
     await setDoc(doc(a, 'contact_replies/r1'), reply('linked', 'g'));
   });
   // reading inquiries: managers all, an account only its own linked ones, never anonymous or older records
@@ -34,6 +35,11 @@ try {
   await assertFails(getDocs(query(collection(other, 'contact_people'), where('accountUid', '==', 'g'))));
   await assertFails(getDocs(collection(owner, 'contact_people')));
   await assertFails(getDocs(query(collection(owner, 'contact_people'), where('accountUid', '==', ''))));
+  // what the linked account does NOT get: the managers' notification (handled state, who handled it) and everything of other senders
+  await assertFails(getDoc(doc(owner, 'notifications/linked')));
+  await assertFails(getDocs(query(collection(owner, 'notifications'), where('refId', '==', 'g'))));
+  await assertFails(getDocs(query(collection(owner, 'contact_people'), where('accountUid', 'in', ['g', 'h']))));
+  await assertFails(getDocs(query(collection(owner, 'contact_people'), where('customerNumber', '==', 7))));
   // reading answers
   await assertSucceeds(getDoc(doc(owner, 'contact_replies/r1')));
   await assertSucceeds(getDoc(doc(mgr, 'contact_replies/r1')));

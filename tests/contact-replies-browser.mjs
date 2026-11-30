@@ -58,7 +58,7 @@ try {
     const saved = await p.evaluate(() => stationQA.items('contact_people').filter((c) => c.subject === 'חניה נגישה'));
     assert.equal(saved.length, 1); assert.equal(saved[0].accountUid, 'demo-u-michal'); assert.equal(saved[0].method, 'app'); assert.equal(saved[0].reply, '');
     // the manager's answer (written by the manager screen, checked in step 3) arrives as a record linked to the same account
-    await p.evaluate((id) => stationQA.set('contact_replies', 'demo-r1', { contactId: id, accountUid: 'demo-u-michal', text: 'כן, יש חניה נגישה מול הכניסה.', by: { uid: 'demo-u-noa', name: 'נועה שחר' }, createdAt: new Date().toISOString() }), saved[0].id);
+    await p.evaluate((id) => stationQA.set('contact_replies', 'demo-r1', { contactId: id, accountUid: 'demo-u-michal', text: 'כן, יש חניה נגישה מול הכניסה.', by: { uid: 'demo-u-noa', name: 'נועה שחר' }, createdAt: '2026-11-19T10:25:00+02:00' }), saved[0].id);
     await p.goto(base + '/app/me/inquiries');
     await p.getByText('כן, יש חניה נגישה מול הכניסה.').waitFor();
     await p.getByText('חניה נגישה', { exact: true }).waitFor();
@@ -70,7 +70,7 @@ try {
   { const { ctx, p, errors } = await page('manager');
     await p.goto(base + '/app/manage');
     await p.evaluate(() => {
-      const at = new Date().toISOString();
+      const at = '2026-11-19T10:20:00+02:00';
       stationQA.set('contact_people', 'demo-c-linked', { accountUid: 'demo-u-michal', method: 'app', reply: '', createdAt: at, subject: 'חניה נגישה', message: 'יש חניה נגישה ליד הכניסה?' });
       stationQA.set('notifications', 'demo-c-linked', { type: 'contact', title: 'חניה נגישה', text: 'יש חניה נגישה ליד הכניסה?', contactId: 'demo-c-linked', refId: 'demo-u-michal', link: '/manage/inbox/demo-c-linked', createdAt: at, handled: false, handledAt: null, handledBy: null });
       stationQA.set('contact_people', 'demo-c-anon', { accountUid: '', customerNumber: 99, method: 'email', reply: 'x@example.invalid', createdAt: at });
@@ -82,6 +82,8 @@ try {
     await p.screenshot({ path: shots + '/inq-4-manager-linked.png' });
     await p.getByRole('button', { name: 'שליחת תשובה באפליקציה' }).click();
     await p.getByText('התשובה נשלחה').waitFor();
+    await p.getByText('נועה', { exact: false }).first().waitFor();
+    await p.screenshot({ path: shots + '/inq-6-manager-after-send.png' });
     const rep = await p.evaluate(() => stationQA.items('contact_replies').filter((r) => r.contactId === 'demo-c-linked'));
     assert.equal(rep.length, 1); assert.equal(rep[0].accountUid, 'demo-u-michal'); assert.equal(rep[0].by.uid, 'demo-u-noa');
     assert.equal(await p.evaluate(() => stationQA.doc('notifications/demo-c-linked').handled), false); // answering does not decide "handled"
