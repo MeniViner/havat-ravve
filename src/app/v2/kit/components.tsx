@@ -1411,6 +1411,10 @@ export interface SheetProps extends Base {
 export function Sheet({ open, onClose, title, aside, sub, children, contained, className, style }: SheetProps) {
   const panel = useRef<HTMLElement>(null);
   const titleId = useId();
+  // Callers pass a new onClose on every render. Keeping it out of the effect's dependencies stops each keystroke
+  // from re-running the effect, which moved focus out of the field (the keyboard closed after one character).
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
@@ -1420,14 +1424,14 @@ export function Sheet({ open, onClose, title, aside, sub, children, contained, c
       if (e.key !== 'Escape') return;
       const open = document.querySelectorAll('.k-sheet');
       if (open.length && open[open.length - 1] !== panel.current?.closest('.k-sheet')) return;
-      onClose();
+      closeRef.current();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
       if (!contained) prev?.focus?.();
     };
-  }, [open, onClose, contained]);
+  }, [open, contained]);
   if (!open) return null;
   return (
     <div className={cx('v2 k-sheet', contained && 'k-sheet--contained')} dir="rtl">
