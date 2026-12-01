@@ -114,6 +114,8 @@ export type ShoppingItem = {
   note: string;
   link: string;
   photo?: string;
+  /** Every photo of the item (up to 6); `photo` stays the main one the lists show. Missing on older items. */
+  photos?: string[];
   category: ShoppingCategory;
   qty: string;
   urgent: boolean;
