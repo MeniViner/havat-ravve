@@ -283,7 +283,7 @@ export const teamKindOf = (kind: string): TeamKind => (NAMED(kind) ? kind : 'man
 /** The label of a chosen kind, shown on the row when nothing else is ('' for "אחר"). */
 export const teamKindLabel = (kind: string) => (NAMED(kind) ? TEAM_KINDS.find((k) => k.value === kind)!.label : '');
 /** A calendar entry a manager edits in C11: not an event, not a visit request's entry, not presence. */
-export const isTeamItem = (it: Pick<CalItem, 'kind' | 'title' | 'ownerName'> & { refId?: string }) => it.kind !== 'event' && !(it.kind === 'visit' && it.refId) && !isPresence(it);
+export const isTeamItem = (it: Pick<CalItem, 'kind' | 'title' | 'ownerName'> & { refId?: string }) => it.kind !== 'event' && it.kind !== 'today' && !(it.kind === 'visit' && it.refId) && !isPresence(it);
 /** `kind` goes into the write on a new item, and on an edit only when it changed (an old item keeps its exact shape). */
 export function kindToSave(chosen: TeamKind | undefined, existingKind?: string): TeamKind | undefined {
   if (existingKind === undefined) return chosen || 'manual';

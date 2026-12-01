@@ -87,6 +87,21 @@ export async function saveCalItem(actor: Actor, d: CalDraft, existing?: FarmCalI
   ]);
   return id;
 }
+/** The day's "מה קורה היום" headline (kind 'today'): one short line a manager sets for a date, next to who's at the farm.
+ *  Kept out of C11 and the regular day rows; edited from its own card on the day view. */
+export async function saveTodayNote(actor: Actor, date: string, text: string, existing?: FarmCalItem | null) {
+  const id = existing?.id ?? newId('calendar');
+  const title = text.trim().slice(0, 200);
+  const record = existing
+    ? { title }
+    : { title, date, time: '', kind: 'today', refId: '', audience: 'all', from: '', to: '', note: '', participants: [] as string[], reminder: '', remindAt: '', reminderSentAt: null, ownerUid: actor.uid, ownerName: actor.name, createdAt: nowIso() };
+  await write.batch([
+    { op: existing ? 'update' : 'set', col: 'calendar', id, data: record },
+    activityOp(actor, 'calendar', id, existing ? 'edited' : 'created', `מה קורה היום · ${date}`),
+  ]);
+  return id;
+}
+
 export const deleteCalItem = (actor: Actor, item: FarmCalItem) => write.batch([
   { op: 'remove', col: 'calendar', id: item.id },
   activityOp(actor, item.audience === 'managers' ? 'calendar_private' : 'calendar', item.id, 'deleted', 'פריט ביומן'),
