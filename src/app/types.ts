@@ -266,6 +266,8 @@ export type Project = {
   members: Actor[]; status: 'active' | 'done'; createdBy: Actor; createdAt: string; updatedAt: string;
   /** uids of members (rules and queries); short name for compact places (P4, P6); when the last step was done. */
   memberUids?: string[]; short?: string; doneAt?: string | null;
+  /** Who can see (and take steps in) the project: managers only, or managers and volunteers. Missing on older projects = managers only. */
+  audience?: 'managers' | 'team';
 };
 /** projects/{pid}/steps/{sid} */
 export type ProjectStep = {

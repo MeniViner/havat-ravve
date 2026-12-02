@@ -69,3 +69,7 @@
 .projects-hint { font-size: 14px; color: var(--soft); }
 .projects-sheetrows { display: flex; flex-direction: column; gap: 8px; }
 .projects-formend { display: flex; align-items: center; gap: 8px; }
+
+.projects-card { position: relative; }
+.projects-card--tagged { padding-top: 30px; }
+.projects-card__corner { position: absolute; top: 6px; left: 8px; }
