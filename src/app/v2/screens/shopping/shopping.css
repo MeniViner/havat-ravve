@@ -88,3 +88,11 @@
 .shopping-line-meta time { margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .shopping-categories{overflow-x:auto;overscroll-behavior-x:contain;min-width:0;max-width:100%}.shopping-categories .k-tabs__tab{flex:1 0 auto;white-space:nowrap;padding-inline:9px}
+
+/* S4 gallery: main photo large, the rest as a strip; the main one carries a "ראשית" tag */
+.shopping-gallery { display: grid; gap: 8px; }
+.shopping-gallery__main { border: 0; background: none; padding: 0; cursor: zoom-in; }
+.shopping-strip { display: flex; gap: 8px; overflow-x: auto; }
+.shopping-strip .shopping-thumbnail { position: relative; }
+.shopping-thumbnail--main { outline: 2px solid var(--action); outline-offset: 1px; border-radius: 10px; }
+.shopping-thumbnail__tag { position: absolute; inset-block-end: 2px; inset-inline-start: 2px; font-size: 10px; font-weight: 700; color: #fff; background: var(--action); border-radius: 4px; padding: 0 4px; }

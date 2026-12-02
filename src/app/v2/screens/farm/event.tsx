@@ -11,6 +11,7 @@ import { EventShopping, EventShoppingLink } from '../events/shopping';
 import { EventTestTickets } from '../events/testTickets';
 import { OfflineStatus } from '../events/offline';
 import { TopRow } from './parts';
+import { stationLocationLabel } from '../../../../../shared/work-stations';
 
 export function FarmEventScreen({ ctx, params }: ScreenProps) {
   const id = params.id || '';
@@ -28,6 +29,7 @@ export function FarmEventScreen({ ctx, params }: ScreenProps) {
   const left = daysFromToday(e.start);
   const crew: { uid: string; name: string }[] = [];
   for (const s of staffing.items) for (const p of s.people || []) if (!crew.some((c) => c.uid === p.uid)) crew.push({ uid: p.uid, name: p.name });
+  const mine = staffing.items.filter((s) => (s.people || []).some((p) => p.uid === ctx.actor.uid));
   if (params.section === 'staffing') return <EventCrew ctx={ctx} event={e} />;
   if (params.section === 'tasks') return <EventTasks ctx={ctx} event={e} />;
   if (params.section === 'shopping') return <AppScreen variant="detail" noNav>
@@ -58,6 +60,7 @@ export function FarmEventScreen({ ctx, params }: ScreenProps) {
       <PrepTaskCard event={e} ctx={ctx} />
       <EventShoppingLink event={e} />
       <ListCard><Row title="צוות" meta={crew.map((p) => p.name).slice(0,4).join(', ')} onClick={() => go(sectionPath(id,'staffing'))} /></ListCard>
+      {mine.length > 0 && <ListCard title="העמדה שלי">{mine.map((m) => <Row key={m.id} title={m.station} meta={stationLocationLabel(m.location) ? 'מיקום: ' + stationLocationLabel(m.location) : 'המיקום טרם נקבע'} {...(m.location?.placeId ? { onClick: () => go('/places/' + m.location!.placeId) } : {})} />)}</ListCard>}
       <EventProjects ctx={ctx} event={e} /><EventTestTickets ctx={ctx} eventId={e.id} />
     </AppScreen>
   );

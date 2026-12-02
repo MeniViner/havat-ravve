@@ -2,16 +2,18 @@
 import { Firestore, isContention, type Env } from './firestore';
 import { verifyIdToken } from './idtoken';
 
-type Input = { id: string; subject: string; message: string; method: 'email' | 'phone'; reply: string };
+type Input = { id: string; subject: string; message: string; method: 'email' | 'phone' | 'whatsapp' | 'app'; reply: string };
 function input(value: unknown): Input | null {
   if (!value || typeof value !== 'object') return null;
   const v = value as Record<string, unknown>;
   if (Object.keys(v).some((k) => !['id', 'subject', 'message', 'method', 'reply'].includes(k))) return null;
   const field = (key: string, max: number) => typeof v[key] === 'string' && v[key].length <= max ? v[key].trim() : '';
   const id = field('id', 36), subject = field('subject', 200), message = field('message', 500), reply = field('reply', 200);
+  if (v.method === 'app' && reply) return null;
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) || !subject || !message) return null;
+  if (v.method === 'app' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) && subject && message) return { id, subject, message, method: 'app', reply: '' };
   if (v.method === 'email' && /^[^\s@?&/#]+@[^\s@?&/#]+\.[^\s@?&/#]+$/.test(reply)) return { id, subject, message, method: 'email', reply };
-  if (v.method === 'phone' && reply.length <= 25 && /^\+?[\d(). -]+$/.test(reply) && /^\d{9,15}$/.test(reply.replace(/\D/g, ''))) return { id, subject, message, method: 'phone', reply };
+  if ((v.method === 'phone' || v.method === 'whatsapp') && reply.length <= 25 && /^\+?[\d(). -]+$/.test(reply) && /^\d{9,15}$/.test(reply.replace(/\D/g, ''))) return { id, subject, message, method: v.method, reply };
   return null;
 }
 
@@ -55,12 +57,12 @@ export async function handleContact(req: Request, env: Env) {
       if (!authorization.startsWith('Bearer ')) return response(401);
       let identity;
       try { identity = await verifyIdToken(authorization.slice(7), env, true); } catch { return response(401); }
-      // Only an explicit Google choice for that exact address can link its existing account.
-      if (data.method === 'email' && identity.email.toLowerCase() === data.reply.toLowerCase()) {
-        const p = await fs.get('users', identity.uid);
-        if (p?.data.status === 'active') accountUid = identity.uid;
-      }
+      // A verified Google token of an active account links the inquiry to that account, whatever way of being answered the sender prefers.
+      // The reader of the in-app thread must later sign in as that same uid. A blocked or profile-less account stays anonymous (and cannot choose "app").
+      const p = await fs.get('users', identity.uid);
+      if (p?.data.status === 'active') accountUid = identity.uid;
     }
+    if (data.method === 'app' && !accountUid) return response(401);
     const id = 'contact-' + data.id;
     const at = new Date().toISOString();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -74,7 +76,7 @@ export async function handleContact(req: Request, env: Env) {
         customerNumber = value + 1;
         writes.push(counter ? fs.patch('counters', 'users', { value: customerNumber }, counter.updateTime) : fs.create('counters', 'users', { value: customerNumber }));
       }
-      writes.push(fs.create('contact_people', id, { accountUid, customerNumber, method: data.method, reply: data.reply, createdAt: at }));
+      writes.push(fs.create('contact_people', id, { accountUid, customerNumber, method: data.method, reply: data.reply, createdAt: at, subject: data.subject, message: data.message, ...(accountUid ? { inAppAccess: true } : {}) }));
       writes.push(fs.create('notifications', id, { type: 'contact', title: data.subject, text: data.message, refId: accountUid || id,
         contactId: id, link: '/manage/inbox/' + id, createdAt: at, handled: false, handledBy: null, handledAt: null }));
       try { await fs.commit(writes); return response(204); }

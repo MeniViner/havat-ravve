@@ -227,11 +227,18 @@ service cloud.firestore {
    allow update: if isStaff() && incoming() == resource.data;
   }
   match /shopping/{id} {
-   function itemShape(){return incoming().keys().hasOnly(['title','note','link','photo','category','createdBy','createdAt','bought','boughtBy','boughtAt','expireAt','updatedAt','qty','urgent','urgentDueAt','taskId','notAvailable','notAvailableAt','tripId','foundWhere']) && photoOk(incoming().get('photo','')) && str(incoming().get('taskId', ''), 80) && incoming().get('notAvailable', false) is bool && optStr('notAvailableAt', 40) && str(incoming().get('tripId', ''), 80) && str(incoming().get('foundWhere', ''), 200) && str(incoming().qty, 40) && incoming().urgent is bool && str(incoming().title, 200) && incoming().title.size() >= 1 && str(incoming().note, 1000) && str(incoming().link, 2000) && (incoming().link == '' || incoming().link.matches('https://.*')) && shoppingCategory(incoming().category) && optIso('urgentDueAt') && incoming().bought is bool && str(incoming().createdAt, 40) && str(incoming().updatedAt, 40) && ((incoming().bought == false && incoming().boughtBy == null && incoming().boughtAt == null && incoming().expireAt == null) || (incoming().bought == true && incoming().boughtBy is map && str(incoming().boughtAt, 40) && str(incoming().expireAt, 40)));}
+   function photoEntryOk(a, i){return a.size() <= i || (a[i] != '' && photoOk(a[i]));}
+   function photosOk(){
+    let a = incoming().get('photos', null);
+    let main = incoming().get('photo', '');
+    return a == null || (a is list && a.size() <= 6 && (a.size() < 6 || main == '' || a.hasAny([main]))
+     && photoEntryOk(a, 0) && photoEntryOk(a, 1) && photoEntryOk(a, 2) && photoEntryOk(a, 3) && photoEntryOk(a, 4) && photoEntryOk(a, 5));
+   }
+   function itemShape(){return incoming().keys().hasOnly(['title','note','link','photo','photos','category','createdBy','createdAt','bought','boughtBy','boughtAt','expireAt','updatedAt','qty','urgent','urgentDueAt','taskId','notAvailable','notAvailableAt','tripId','foundWhere']) && photoOk(incoming().get('photo','')) && str(incoming().get('taskId', ''), 80) && incoming().get('notAvailable', false) is bool && optStr('notAvailableAt', 40) && str(incoming().get('tripId', ''), 80) && str(incoming().get('foundWhere', ''), 200) && str(incoming().qty, 40) && incoming().urgent is bool && str(incoming().title, 200) && incoming().title.size() >= 1 && str(incoming().note, 1000) && str(incoming().link, 2000) && (incoming().link == '' || incoming().link.matches('https://.*')) && shoppingCategory(incoming().category) && optIso('urgentDueAt') && incoming().bought is bool && str(incoming().createdAt, 40) && str(incoming().updatedAt, 40) && ((incoming().bought == false && incoming().boughtBy == null && incoming().boughtAt == null && incoming().expireAt == null) || (incoming().bought == true && incoming().boughtBy is map && str(incoming().boughtAt, 40) && str(incoming().expireAt, 40)));}
    function optStr(field, max){return incoming().get(field, null) == null || str(incoming().get(field, null), max);}
    allow read: if isStaff();
-   allow create: if isStaff() && itemShape() && actorOk(incoming().createdBy) && incoming().bought == false;
-   allow update: if isStaff() && itemShape() && incoming().createdBy == resource.data.createdBy && incoming().createdAt == resource.data.createdAt && (incoming().bought == resource.data.bought || incoming().bought == false || actorOk(incoming().boughtBy));
+   allow create: if isStaff() && itemShape() && photosOk() && actorOk(incoming().createdBy) && incoming().bought == false;
+   allow update: if isStaff() && itemShape() && (!changed().hasAny(['photo','photos']) || photosOk()) && incoming().createdBy == resource.data.createdBy && incoming().createdAt == resource.data.createdAt && (incoming().bought == resource.data.bought || incoming().bought == false || actorOk(incoming().boughtBy));
    allow delete: if isStaff();
   }
   // S6, S7: a shopping trip. Only the shopper writes it; a manager may delete it (the items keep what happened to them)
@@ -273,7 +280,27 @@ service cloud.firestore {
    }
    function joinedInBatch(){return google() && incoming().kind == 'user' && incoming().action == 'joined'
      && existsAfter(userPath()) && getAfter(userPath()).data.status == 'active';}
-   allow create: if (signed() || joinedInBatch()) && incoming().keys().hasOnly(['kind','refId','action','text','by','at','subjectUid','eventId']) && incoming().kind in ['task','task_private','shopping','event','ticket','tab','place','visit','donation','user','settings','project','message','calendar','calendar_private','inbox'] && (!(incoming().kind in ['project','message','calendar_private','inbox']) || isManager()) && (incoming().kind != 'calendar' || isStaff()) && str(incoming().refId, 80) && str(incoming().action, 40) && str(incoming().text, 500) && actorOk(incoming().by) && str(incoming().at, 40) && str(incoming().subjectUid, 60) && str(incoming().eventId, 60)
+   function projectStepActivity(){
+    let row = incoming();
+    let project = /databases/$(database)/documents/projects/$(row.refId);
+    let step = /databases/$(database)/documents/projects/$(row.refId)/steps/$(row.projectStepId);
+    let before = get(step).data;
+    let after = getAfter(step).data;
+    let oldAssignee = before.get('assignee', null);
+    let newAssignee = after.get('assignee', null);
+    let oldUpdates = before.get('updates', []);
+    let newUpdates = after.get('updates', []);
+    return get(project).data.get('audience', 'managers') == 'team'
+      && row.subjectUid == '' && row.eventId == '' && isoTime(row.at) && after.updatedAt == row.at
+      && ((row.text == 'צעד בפרויקט' && (
+        (row.action == 'assigned' && !before.done && !after.done && oldAssignee == null && actorOk(newAssignee)) ||
+        (row.action == 'released' && !before.done && !after.done && actorOk(oldAssignee) && newAssignee == null) ||
+        (row.action == 'done' && !before.done && after.done && actorOk(after.doneBy) && after.doneAt == row.at) ||
+        (row.action == 'undone' && before.done && !after.done && actorOk(before.doneBy))
+      )) || (row.action == 'edited' && row.text == 'עדכון לצעד בפרויקט' &&
+        newUpdates.size() == oldUpdates.size() + 1 && actorOk(newUpdates[oldUpdates.size()].by) && newUpdates[oldUpdates.size()].at == row.at));
+   }
+   allow create: if (signed() || joinedInBatch()) && incoming().keys().hasOnly(['kind','refId','action','text','by','at','subjectUid','eventId','projectStepId']) && incoming().kind in ['task','task_private','shopping','event','ticket','tab','place','visit','donation','user','settings','project','message','calendar','calendar_private','inbox'] && (!(incoming().kind in ['message','calendar_private','inbox']) || isManager()) && (!('projectStepId' in incoming()) || (incoming().kind == 'project' && str(incoming().projectStepId, 80) && incoming().projectStepId.matches('[A-Za-z0-9_-]{1,80}'))) && (incoming().kind != 'project' || isManager() || (isStaff() && 'projectStepId' in incoming() && str(incoming().refId, 80) && incoming().refId.matches('[A-Za-z0-9_-]{1,80}') && projectStepActivity())) && (incoming().kind != 'calendar' || isStaff()) && str(incoming().refId, 80) && str(incoming().action, 40) && str(incoming().text, 500) && actorOk(incoming().by) && str(incoming().at, 40) && str(incoming().subjectUid, 60) && str(incoming().eventId, 60)
      && (!helperInviteCode(id) || !exists(vendorInvitePath(id)) || helperRemovalLog());
    // the one change ever allowed: a manager moves a task's history between the open and the managers-only kind when the task changes visibility
    allow update: if isManager() && changed().hasOnly(['kind']) && resource.data.kind in ['task','task_private'] && incoming().kind in ['task','task_private'];
@@ -340,10 +367,17 @@ service cloud.firestore {
   }
   // Volunteers can read event-linked projects and steps. Manager editing stays unchanged.
   match /projects/{pid} {
-   function projectShape(){return incoming().keys().hasOnly(['id','eventId','title','goal','deadline','deadlineText','short','members','memberUids','status','doneAt','createdBy','createdAt','updatedAt']) && str(incoming().get('eventId', ''), 80) && (incoming().get('eventId', '') == '' || existsAfter(/databases/$(database)/documents/events/$(incoming().eventId))) && incoming().get('id', pid) == pid && str(incoming().title, 120) && incoming().title.size() > 0 && str(incoming().get('goal', ''), 120) && str(incoming().get('deadline', ''), 10) && str(incoming().get('deadlineText', ''), 60) && str(incoming().get('short', ''), 40) && incoming().get('members', []) is list && incoming().get('members', []).size() <= 50 && incoming().get('memberUids', []) is list && incoming().get('memberUids', []).size() <= 50 && incoming().status in ['active','done'] && optIso('doneAt') && str(incoming().updatedAt, 40);}
-   allow read: if isManager() || (isStaff() && resource.data.eventId is string && resource.data.eventId != '');
+   function projectShape(){return incoming().keys().hasOnly(['id','eventId','title','goal','deadline','deadlineText','short','audience','members','memberUids','status','doneAt','createdBy','createdAt','updatedAt']) && incoming().get('audience', 'managers') in ['managers','team'] && str(incoming().get('eventId', ''), 80) && (incoming().get('eventId', '') == '' || existsAfter(/databases/$(database)/documents/events/$(incoming().eventId))) && incoming().get('id', pid) == pid && str(incoming().title, 120) && incoming().title.size() > 0 && str(incoming().get('goal', ''), 120) && str(incoming().get('deadline', ''), 10) && str(incoming().get('deadlineText', ''), 60) && str(incoming().get('short', ''), 40) && incoming().get('members', []) is list && incoming().get('members', []).size() <= 50 && incoming().get('memberUids', []) is list && incoming().get('memberUids', []).size() <= 50 && incoming().status in ['active','done'] && optIso('doneAt') && str(incoming().updatedAt, 40);}
+   // Volunteers read a project that is open to the team (audience 'team'; a missing field means managers only) or one linked to an event.
+   function teamOpen(){return resource.data.get('audience', 'managers') == 'team';}
+   // A volunteer's own write on an open project: joining it (members), finishing or reopening it (status), nothing else.
+   // Members only grow, by the volunteer alone.
+   function joinOk(){let before = resource.data.get('memberUids', []); let after = incoming().get('memberUids', []); let m0 = resource.data.get('members', []); let m1 = incoming().get('members', []);
+     return !changed().hasAny(['memberUids','members']) || (after.hasAll(before) && after.size() <= before.size() + 1 && (after.size() == before.size() || after.hasAny([uid()])) && m1[0:m0.size()] == m0 && m1.size() <= m0.size() + 1 && (m1.size() == m0.size() || (m1[m0.size()] is map && m1[m0.size()].uid == uid())));}
+   allow read: if isManager() || (isStaff() && ((resource.data.eventId is string && resource.data.eventId != '') || teamOpen()));
    allow create: if isManager() && projectShape() && incoming().status == 'active' && actorOk(incoming().createdBy) && str(incoming().createdAt, 40);
-   allow update: if isManager() && projectShape() && changed().hasOnly(['eventId','title','goal','deadline','deadlineText','short','members','memberUids','status','doneAt','updatedAt']);
+   allow update: if isManager() && projectShape() && changed().hasOnly(['eventId','title','goal','deadline','deadlineText','short','audience','members','memberUids','status','doneAt','updatedAt']);
+   allow update: if isStaff() && !isManager() && teamOpen() && projectShape() && changed().hasOnly(['members','memberUids','status','doneAt','updatedAt']) && joinOk();
    allow delete: if isOwner();
    match /steps/{sid} {
     function stepShape(){return incoming().keys().hasOnly(['id','projectId','n','title','assignee','due','note','done','doneBy','doneAt','parentId','updates','createdBy','createdAt','updatedAt']) && incoming().get('id', sid) == sid && incoming().projectId == pid && incoming().n is number && str(incoming().title, 200) && incoming().title.size() > 0 && str(incoming().get('note', ''), 1000) && str(incoming().get('due', ''), 10) && (incoming().get('assignee', null) == null || actorMap(incoming().assignee)) && (incoming().get('parentId', null) == null || str(incoming().parentId, 80)) && incoming().done is bool && incoming().get('updates', []) is list && incoming().get('updates', []).size() <= 300 && str(incoming().updatedAt, 40);}
@@ -351,9 +385,15 @@ service cloud.firestore {
     function doneOk(){return !changed().hasAny(['done','doneBy','doneAt']) || (incoming().done == true && resource.data.done == false && actorOk(incoming().doneBy) && isoTime(incoming().doneAt)) || (incoming().done == false && incoming().doneBy == null && incoming().doneAt == null);}
     // the P4 thread only grows, by one entry written by the poster
     function updatesOk(){let before = resource.data.get('updates', []); let after = incoming().updates; return !changed().hasAny(['updates']) || (after.size() == before.size() + 1 && (before.size() == 0 || after[0:before.size()] == before) && after[before.size()] is map && after[before.size()].keys().hasOnly(['by','at','text']) && actorOk(after[before.size()].by) && isoTime(after[before.size()].at) && str(after[before.size()].text, 500));}
-    allow read: if isManager() || (isStaff() && get(/databases/$(database)/documents/projects/$(pid)).data.get('eventId', '') != '');
+    function parentTeam(){return get(/databases/$(database)/documents/projects/$(pid)).data.get('audience', 'managers') == 'team';}
+    // A volunteer on an open project takes a free step, releases their own, marks one done, or reopens one they finished, and posts updates. Nothing else.
+    function volunteerStepOk(){return changed().hasOnly(['assignee','done','doneBy','doneAt','updates','updatedAt']) && doneOk() && updatesOk()
+      && (!changed().hasAny(['assignee']) || (incoming().assignee == null && resource.data.get('assignee', null) != null && resource.data.assignee.uid == uid()) || (resource.data.get('assignee', null) == null && incoming().assignee is map && incoming().assignee.uid == uid()))
+      && (!changed().hasAny(['done']) || incoming().done == true || (resource.data.get('doneBy', null) != null && resource.data.doneBy.uid == uid()));}
+    allow read: if isManager() || (isStaff() && (get(/databases/$(database)/documents/projects/$(pid)).data.get('eventId', '') != '' || parentTeam()));
     allow create: if isManager() && stepShape() && incoming().done == false && incoming().get('doneBy', null) == null && incoming().get('doneAt', null) == null && incoming().get('updates', []).size() == 0 && actorOk(incoming().createdBy) && str(incoming().createdAt, 40);
     allow update: if isManager() && stepShape() && changed().hasOnly(['n','title','assignee','due','note','done','doneBy','doneAt','updates','updatedAt']) && doneOk() && updatesOk();
+    allow update: if isStaff() && !isManager() && parentTeam() && stepShape() && volunteerStepOk();
     // managers delete open steps; the owner deletes any step (deleting a whole project takes its done steps too)
     allow delete: if isManager() && (resource.data.done == false || isOwner());
    }
@@ -608,10 +648,17 @@ service cloud.firestore {
     allow delete: if isManager() && !referenced(resource.data);
    }
    // V4: stations, their people and hours. The crew (F6) and the broadcast audience read it
+    // Where the station is at this event: a farm-map place or free text, never both (shared/work-stations.ts cleanStationLocation)
+   function stationLocationOk(){
+    let l = incoming().get('location', null);
+    return l == null || (l is map && (
+      (l.keys().hasOnly(['text']) && l.text is string && l.text.size() >= 1 && l.text.size() <= 120)
+      || (l.keys().hasOnly(['placeId','placeName','lat','lng']) && str(l.placeId,140) && l.placeId.size() >= 1 && str(l.placeName,80) && l.placeName.size() >= 1 && l.lat is number && l.lng is number && l.lat >= -90 && l.lat <= 90 && l.lng >= -180 && l.lng <= 180)));
+   }
    match /staffing/{sid} {
     allow read: if isStaff();
     allow delete: if isManager() && (resource.data.people.size() == 0 || (movingStation(sid) && transferredPeople(id,sid)));
-    allow create, update: if isManager() && stationAvailable(sid) && stationSizeOk(sid) && (incoming().keys().hasOnly(['station','people','needed']) && str(incoming().station, 60) && incoming().station.size() >= 1 && incoming().people is list && incoming().needed is int && incoming().needed >= 1 && incoming().needed <= 30);
+    allow create, update: if isManager() && stationAvailable(sid) && stationSizeOk(sid) && (incoming().keys().hasOnly(['station','people','needed','location']) && stationLocationOk() && str(incoming().station, 60) && incoming().station.size() >= 1 && incoming().people is list && incoming().needed is int && incoming().needed >= 1 && incoming().needed <= 30);
    }
    // E2-E6, Y1-Y3: the gate log. Create-only: two gates that let in the same entry write the same id ("<ticket>-<n>"),
    // so the second (also a late offline one) is refused. Managers only mark a rejected scan reopened or kept, once.
@@ -763,7 +810,15 @@ service cloud.firestore {
    allow delete: if isManager();
   }
   // The write-only contact Worker creates correspondence records. Only managers can read their reply details.
-  match /contact_people/{id} { allow read: if isManager(); }
+  // A signed-in account reads only inquiries the Worker created for it with inAppAccess (a verified sender who chose "answer me in the app"); anonymous records and older email-linked ones stay manager-only.
+  match /contact_people/{id} { allow read: if isManager() || (signed() && resource.data.get('inAppAccess', false) == true && resource.data.get('accountUid', '') != '' && resource.data.accountUid == uid()); }
+  // A manager's on-site answer. accountUid must equal the inquiry's linked account, so an answer to an anonymous inquiry can't be written; no edits.
+  match /contact_replies/{id} {
+   allow read: if isManager() || (signed() && resource.data.accountUid == uid());
+   allow create: if isManager() && incoming().keys().hasOnly(['contactId','accountUid','text','by','createdAt']) && str(incoming().text, 1000) && incoming().text.size() > 0 && str(incoming().contactId, 80) && actorOk(incoming().by) && isoTime(incoming().createdAt) && incoming().accountUid != '' && get(/databases/$(database)/documents/contact_people/$(incoming().contactId)).data.get('accountUid', '') == incoming().accountUid && get(/databases/$(database)/documents/contact_people/$(incoming().contactId)).data.get('inAppAccess', false) == true;
+   allow update: if false;
+   allow delete: if isManager();
+  }
   match /notifications/{id} {
    allow read: if isManager();
    allow create: if signed() && incoming().keys().hasOnly(['type','title','text','link','refId','createdAt','handled','handledBy','handledAt']) && incoming().type in ['visit','donation','join','order','receipt','tab','claim','contact'] && str(incoming().title, 200) && str(incoming().text, 500) && str(incoming().link, 300) && str(incoming().refId, 80) && (incoming().type != 'contact' || (incoming().refId == uid() && incoming().link == '/manage/inbox' && incoming().title.size() > 0 && incoming().text.size() > 0 && isoTime(incoming().createdAt))) && incoming().handled == false && incoming().handledBy == null && incoming().handledAt == null;
@@ -772,7 +827,7 @@ service cloud.firestore {
   }
   match /calendar/{id} {
    // presence, team items (C11, with an audience, participants and a reminder the Worker sends), visits and events
-   function calendarShape(){return incoming().keys().hasOnly(['ownerUid','ownerName','title','date','time','kind','refId','createdAt','from','to','note','audience','participants','reminder','remindAt','reminderSentAt']) && str(incoming().title, 200) && str(incoming().date, 10) && str(incoming().time, 11) && incoming().kind in ['manual','visit','event','presence','meeting','planning'] && str(incoming().get('from', ''), 5) && str(incoming().get('to', ''), 5) && str(incoming().get('note', ''), 200) && incoming().get('audience', 'all') in ['all','managers'] && incoming().get('participants', []) is list && incoming().get('participants', []).size() <= 30 && incoming().get('reminder', '') in ['', '60'] && str(incoming().get('remindAt', ''), 40) && (incoming().get('reminderSentAt', null) == null || str(incoming().reminderSentAt, 40));}
+   function calendarShape(){return incoming().keys().hasOnly(['ownerUid','ownerName','title','date','time','kind','refId','createdAt','from','to','note','audience','participants','reminder','remindAt','reminderSentAt']) && str(incoming().title, 200) && str(incoming().date, 10) && str(incoming().time, 11) && incoming().kind in ['manual','visit','event','presence','meeting','planning','today'] && str(incoming().get('from', ''), 5) && str(incoming().get('to', ''), 5) && str(incoming().get('note', ''), 200) && incoming().get('audience', 'all') in ['all','managers'] && incoming().get('participants', []) is list && incoming().get('participants', []).size() <= 30 && incoming().get('reminder', '') in ['', '60'] && str(incoming().get('remindAt', ''), 40) && (incoming().get('reminderSentAt', null) == null || str(incoming().reminderSentAt, 40));}
    function ownsPresence(){return isStaff() && resource.data.kind == 'presence' && resource.data.ownerUid == uid();}
    // a volunteer's own presence carries no manager fields
    function createsPresence(){return isStaff() && incoming().kind == 'presence' && incoming().ownerUid == uid() && incoming().ownerName == get(userPath()).data.displayName && incoming().refId == '' && str(incoming().createdAt, 40) && incoming().get('audience', 'all') == 'all' && !incoming().keys().hasAny(['participants','reminder','remindAt','reminderSentAt']);}

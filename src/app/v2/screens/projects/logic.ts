@@ -172,3 +172,8 @@ export function planSteps(drafts: DraftStep[], existing: Pick<StepDoc, 'id' | 'd
   for (const s of existing) if (!drafts.some((d) => d.id === s.id) && !plan.remove.includes(s.id) && !s.done) plan.remove.push(s.id);
   return plan;
 }
+
+/** Who sees a project: only managers (the default, and what every older project is), or managers and volunteers. */
+export type Audience = 'managers' | 'team';
+export const audienceOf = (p: Pick<ProjectDoc, 'audience'>): Audience => (p.audience === 'team' ? 'team' : 'managers');
+export const isTeamProject = (p: Pick<ProjectDoc, 'audience'>) => audienceOf(p) === 'team';

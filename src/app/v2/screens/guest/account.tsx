@@ -17,6 +17,7 @@ import { isNative } from '../../../native';
 import { dayName, daysFromToday, ddmm, longDate, money } from '../../format';
 import { isRead, markRead, useNotifications, useBroadcastNotification, useMyBroadcasts, useReceipt } from '../../data/broadcast';
 import { markNotificationsRead } from '../../data/notify';
+import { useMyInquiries } from '../../data/contact';
 import { DevicePushRow } from '../broadcast/PushSheet';
 import { isBirthYear } from '../../../birthYear';
 import { registrationQuestions, storedBirthYear, birthChange, answerOf, answersFor, missingAnswers } from '../../data/system';
@@ -132,6 +133,7 @@ function Account({ ctx, p }: { ctx: GuestCtx; p: Profile }) {
       </ListCard>
       <ListCard>
         <Row leading={<IconTile icon="megaphone" />} title="הודעות מהחווה" meta={msgs.length ? `${msgs.length === 1 ? 'הודעה אחת' : `${msgs.length} הודעות`} · האחרונה ${relDayWord(msgs[0].createdAt)}` : 'אין הודעות עדיין'} onClick={() => go('/me/messages')} />
+        <Row leading={<IconTile icon="message" />} title="הפניות שלי" meta="פניות לחווה והתשובות אליהן" onClick={() => go('/me/inquiries')} />
         <Row leading={<IconTile icon="bell" />} title="התראות ועדכונים" meta="התראות במכשיר ועדכונים על אירועים" onClick={() => navigate('/me/account?notifications=1', false, true)} />
         <Row leading={<IconTile icon="sliders" />} title="עיצוב" meta="מצב כהה" onClick={() => go('/me/appearance')} />
         <AccountDemoRow />
@@ -272,6 +274,30 @@ export function MessagesPage({ ctx }: { ctx: GuestCtx }) {
           ? <Row title="לא לקבל עדכונים על אירועים חדשים" meta="הודעות על אירוע שנרשמת אליו יגיעו בכל מקרה" onClick={() => void flip(false)} />
           : <Row title="לקבל עדכונים על אירועים חדשים" meta="אירועים חדשים, כמה פעמים בשנה" onClick={() => void flip(true)} />}
       </ListCard>
+    </AppScreen>
+  );
+}
+
+/** "הפניות שלי": the account's own inquiries to the farm and the managers' answers (contact_people/contact_replies, read by the verified uid only). */
+export function InquiriesPage({ ctx }: { ctx: GuestCtx }) {
+  const p = ctx.profile;
+  const mine = useMyInquiries(p?.uid || '');
+  if (!p) return <SignInPage ctx={ctx} next="/me/inquiries" />;
+  return (
+    <AppScreen variant="detail" gap={12}>
+      <TopBar className="guest-pull" back={{ label: 'החשבון שלי', onClick: () => go(paths(ctx).account) }} />
+      <PageTitle size="detail">הפניות שלי</PageTitle>
+      {!mine.items.length ? (!mine.loading && <EmptyState variant="card" icon="message" title="אין פניות עדיין" text="פנייה לחווה שנשלחה כשהיית מחובר מופיעה כאן, יחד עם התשובה." action={<Button variant="outline" onClick={() => go('/contact')}>פנייה לחווה</Button>} />)
+        : mine.items.map((c) => {
+          const replies = mine.repliesOf(c.id);
+          return (
+            <ListCard key={c.id} title={c.subject || 'פנייה לחווה'}>
+              {c.message && <li className="k-note">{c.message}</li>}
+              {replies.map((r) => <Row key={r.id} minHeight={58} title={r.text} meta={`${r.by.name.trim().split(/\s+/)[0]} · ${messageWhen(r.createdAt)}`} />)}
+              {!replies.length && <li className="k-note">עוד לא התקבלה תשובה.</li>}
+            </ListCard>
+          );
+        })}
     </AppScreen>
   );
 }

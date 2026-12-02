@@ -3,13 +3,13 @@
 // W1: the message, one row for the sender (their person file), reply by WhatsApp or call, "טופל".
 // W2: the request with an open or closed tag, the stall and the sender as rows, who is handling it, "טופל" and "אני על זה".
 // "אני על זה" stores takenBy + takenAt on the request; the vendor sees it on D6 ("נועה בדרך אליך").
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { ScreenProps } from '../../ctx';
 import { AppScreen, go, useExternal, useRemove, useToast, waUrl, telUrl } from '../../core';
-import { Avatar, BottomBar, Button, DetailList, DetailRow, IconButton, IconTile, ListCard, MoreMenu, PageTitle, Quote, Row, Tag, TopBar, type ActionItem } from '../../kit';
+import { Avatar, BottomBar, Button, DetailList, DetailRow, IconButton, IconTile, ListCard, MoreMenu, PageTitle, Quote, Row, Tag, TextAreaField, TopBar, type ActionItem } from '../../kit';
 import { back } from '../../../router';
 import { useDoc, isConflict } from '../../../db';
-import { useContactGuest } from '../../data/contact';
+import { useContactGuest, useRepliesOf, sendContactReply } from '../../data/contact';
 import { agoLong, hhmm, firstName } from '../../format';
 import { contactPhoneOk, useUpcomingEvents } from '../../../data';
 import type { AppNotification } from '../../../types';
@@ -30,6 +30,9 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
   const run = useRun();
   const ext = useExternal();
   const remove = useRemove();
+  const replies = useRepliesOf(contact?.accountUid && contact.inAppAccess ? contact.id : '').items;
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
   // "3 כרטיסים לפסטיבל הסתיו": the sender's nearest upcoming order, as on their own home screen (U1)
   const nextOrder = useMemo(() => {
     const next = ordersOf(tickets, new Map(events.map((e) => [e.id, e]))).filter((o) => !o.cancelled && !o.past).sort(byDate)[0];
@@ -40,7 +43,13 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
   if (loading) return <Loading back={INBOX} />;
   if (!n || n.type !== 'contact') return <NotFound back={INBOX} title="הפנייה לא נמצאה" />;
   const name = sender?.displayName || (contact ? 'אורח מפנייה' : '');
-  const phone = n.contactId ? (contact?.method === 'phone' ? contact.reply : '') : sender?.phone || '';
+  // Every way to answer, from details the sender gave (a typed number or address) or, for a signed-in sender, the profile the farm already holds. Nothing is invented.
+  const given = contact?.method === 'phone' || contact?.method === 'whatsapp' ? contact.reply : '';
+  const phone = contactPhoneOk(given) ? given : sender?.phone && contactPhoneOk(sender.phone) ? sender.phone : '';
+  const mail = contact?.method === 'email' ? contact.reply : sender?.email || '';
+  const inApp = !!(contact?.accountUid && contact.inAppAccess);
+  const appWhy = inApp ? '' : !contact ? 'פנייה ישנה, אין התכתבות באתר' : !contact.accountUid ? 'הפונה לא מחובר, אין חשבון לענות בו' : 'הפנייה נשלחה לפני שנוספה התכתבות באתר';
+  const preferred = contact?.method;
   const handled = !!n.handled;
   const toggle = async () => {
     const ok = await run(() => setHandled(n, ctx.actor, !handled), { text: handled ? 'חזר לתור' : 'סומן טופל', undo: () => setHandled(n, ctx.actor, handled) });
@@ -76,12 +85,31 @@ export function InboxMessageScreen({ ctx, params }: ScreenProps) {
           : contact ? <Row minHeight={58} leading={<Avatar name={name} />} title={name} meta={<bdi>{contact.reply}</bdi>} onClick={() => go(`/manage/people/contact/${contact.id}`)} />
           : <Row minHeight={58} title={<span className="k-soft" style={{ fontWeight: 400 }}>פרטי השולח אינם זמינים</span>} />}
       </ListCard>
-      {contact?.method === 'email' && <Button variant="outline" icon="mail" onClick={() => ext('mailto:' + contact.reply)}>מענה במייל · <bdi>{contact.reply}</bdi></Button>}
-      {contactPhoneOk(phone) && (
-        <div className="manage-replies">
-          <Button icon="message" onClick={() => ext(waUrl(phone, `שלום ${firstName(name)}, `))}>מענה בוואטסאפ</Button>
-          <Button variant="outline" icon="phone" onClick={() => ext(telUrl(phone))}>התקשרות</Button>
-        </div>
+      {contact && <span className="k-meta">איך הפונה מעדיף שיחזרו אליו: {contact.method === 'app' ? 'באפליקציה (מחובר לחשבון)' : contact.method === 'email' ? 'במייל' : contact.method === 'whatsapp' ? 'בוואטסאפ' : 'בטלפון'}</span>}
+      <ListCard aria-label="דרכי מענה" title="דרכי מענה">
+        <Row minHeight={58} leading={<IconTile icon="message" />} title="וואטסאפ" tags={preferred === 'whatsapp' ? <Tag>מועדף</Tag> : undefined}
+          meta={phone ? <bdi>{phone}</bdi> : 'לא נמסר מספר טלפון'} onClick={phone ? () => ext(waUrl(phone, `שלום ${firstName(name)}, `)) : undefined} />
+        <Row minHeight={58} leading={<IconTile icon="phone" />} title="התקשרות" tags={preferred === 'phone' ? <Tag>מועדף</Tag> : undefined}
+          meta={phone ? <bdi>{phone}</bdi> : 'לא נמסר מספר טלפון'} onClick={phone ? () => ext(telUrl(phone)) : undefined} />
+        <Row minHeight={58} leading={<IconTile icon="mail" />} title="מייל" tags={preferred === 'email' ? <Tag>מועדף</Tag> : undefined}
+          meta={mail ? <bdi>{mail}</bdi> : 'לא נמסרה כתובת מייל'} onClick={mail ? () => ext('mailto:' + mail) : undefined} />
+        <Row minHeight={58} leading={<IconTile icon="user" />} title="באפליקציה" tags={preferred === 'app' ? <Tag>מועדף</Tag> : undefined}
+          meta={inApp ? 'כותבים למטה, הפונה רואה בחשבון שלו' : appWhy} />
+      </ListCard>
+      {inApp && contact && (
+        <>
+          <ListCard aria-label="תשובות באפליקציה" title="תשובות באפליקציה">
+            {replies.map((r) => <Row key={r.id} minHeight={58} title={r.text} meta={`${firstName(r.by.name)} · ${agoLong(r.createdAt)}`} />)}
+            {!replies.length && <li className="k-note">עוד לא נשלחה תשובה. הפונה יראה אותה בחשבון שלו, בפניות שלי.</li>}
+          </ListCard>
+          <TextAreaField label="תשובה באפליקציה" maxLength={1000} height={96} value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <Button icon="message" disabled={sending || !draft.trim()} onClick={async () => {
+            setSending(true);
+            const ok = await run(() => sendContactReply(ctx.actor, contact, draft), { text: 'התשובה נשלחה' });
+            setSending(false);
+            if (ok) setDraft('');
+          }}>שליחת תשובה באפליקציה</Button>
+        </>
       )}
       {!handled && <span className="k-meta">אחרי שעניתם, מסמנים "טופל" והפנייה יורדת מהתור. היא נשארת ב"מה שטופל".</span>}
     </AppScreen>

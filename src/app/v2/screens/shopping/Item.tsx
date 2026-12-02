@@ -1,8 +1,8 @@
 // S4-Item: one item. Quantity stepper, list, who added it, note, photo / link, what happened so far. "נקנה" in the bottom bar;
 // edit and delete in ⋯ (rules 5 and 6: one control in the top bar, delete only through ⋯ and the confirmation).
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppScreen, go, useExternal, useToast } from '../../core';
-import { BottomBar, Button, DetailList, DetailRow, EmptyState, History, PageTitle, SectionTitle, Stepper, TopBar } from '../../kit';
+import { BottomBar, Button, DetailList, DetailRow, EmptyState, History, PageTitle, SectionTitle, Sheet, Stepper, TopBar } from '../../kit';
 import { dayTime, ddmm } from '../../format';
 import { back } from '../../../router';
 import { compressPhoto } from '../../../store';
@@ -10,8 +10,8 @@ import { storePhoto } from '../../../upload';
 import type { ScreenProps } from '../../ctx';
 import type { ShoppingItem } from '../../../types';
 import {
-  doneWord, g, keyOfCat, listLabel, logQtyChange, parseQty, qtyText, setItemBought, setItemPhoto, setItemQty,
-  stepQty, timeline, useItemActivity, useShopItem, useShopping,
+  addItemPhoto, doneWord, g, keyOfCat, listLabel, logQtyChange, parseQty, photosOf, qtyText, setItemBought, setItemQty,
+  setMainItemPhoto, stepQty, timeline, useItemActivity, useShopItem, useShopping,
 } from '../../data/shopping';
 import { agoLong, UrgencyTag } from './common';
 
@@ -53,9 +53,12 @@ function ItemView({ item, ctx, onBack }: { item: ShoppingItem; ctx: ScreenProps[
     if (bought) toast.show({ text: `${doneWord(item.category)}: ${item.title}`, actions: [{ label: 'ביטול', onClick: () => { setItemBought(ctx.actor, { ...item, bought: true }, false, null).catch(fail); } }] });
     onBack();
   };
+  const photos = photosOf(item);
+  const [viewing, setViewing] = useState<string | null>(null);
   const pickPhoto = async (file: File | undefined) => {
     if (!file) return;
-    try { await setItemPhoto(ctx.actor, item, await storePhoto(await compressPhoto(file), 'shopping')); } catch (e) { fail(e); }
+    if (photos.length >= 6) { toast.show({ text: 'אפשר לשמור עד 6 תמונות לפריט.', tone: 'error', actions: [{ label: 'הבנתי', onClick: () => {} }] }); return; }
+    try { await addItemPhoto(ctx.actor, item, await storePhoto(await compressPhoto(file), 'shopping')); } catch (e) { fail(e); }
   };
 
   return (
@@ -74,7 +77,23 @@ function ItemView({ item, ctx, onBack }: { item: ShoppingItem; ctx: ScreenProps[
         {item.note && <DetailRow term="הערה" plain>{item.note}</DetailRow>}
         {item.foundWhere && <DetailRow term="איפה">{item.foundWhere}</DetailRow>}
       </DetailList>
-      {item.photo && <img className="shopping-photo" src={item.photo} alt={`תמונה: ${item.title}`} />}
+      {photos.length > 0 && (
+        <div className="shopping-gallery">
+          <button type="button" className="shopping-gallery__main" onClick={() => setViewing(photos[0])}>
+            <img className="shopping-photo" src={photos[0]} alt={`תמונה: ${item.title}`} />
+          </button>
+          {photos.length > 1 && (
+            <div className="shopping-strip" role="group" aria-label="כל התמונות של הפריט">
+              {photos.map((p) => (
+                <button key={p} type="button" className={`shopping-thumbnail${p === photos[0] ? ' shopping-thumbnail--main' : ''}`} aria-label={p === photos[0] ? 'התמונה הראשית' : 'תמונה נוספת'} onClick={() => setViewing(p)}>
+                  <img loading="lazy" alt="" src={p} />
+                  {p === photos[0] && <span className="shopping-thumbnail__tag">ראשית</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="shopping-attach">
         <Button variant="dashed" size="tall" grow icon="camera" onClick={() => photoInput.current?.click()}>תמונה</Button>
         <Button variant="dashed" size="tall" grow icon="link" onClick={() => (item.link ? open(item.link) : go(`/shopping/${item.id}/edit`))}>קישור</Button>
@@ -86,6 +105,12 @@ function ItemView({ item, ctx, onBack }: { item: ShoppingItem; ctx: ScreenProps[
           <History items={lines} />
         </section>
       )}
+      <Sheet open={!!viewing} onClose={() => setViewing(null)} title={item.title || 'תמונה'}>
+        {viewing && <img className="shopping-photo" src={viewing} alt={item.title} />}
+        {viewing && viewing !== photos[0] && (
+          <Button size="tall" grow onClick={() => { setMainItemPhoto(ctx.actor, item, viewing).then(() => setViewing(null)).catch(fail); }}>הגדר כתמונה ראשית</Button>
+        )}
+      </Sheet>
     </AppScreen>
   );
 }

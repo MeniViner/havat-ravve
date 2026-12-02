@@ -38,3 +38,31 @@ export function moveStationPeople(sourceId: string, source: StationPerson[], tar
     return { ...person, assignmentId: id };
   })];
 }
+
+/** Where a station is for one event: a place on the farm map, or free text. Never both. Stored on that event's staffing row. */
+export type StationLocation = { placeId?: string; placeName?: string; lat?: number; lng?: number; text?: string };
+export const stationLocationTextMax = 120;
+export function cleanStationLocation(value: StationLocation | null | undefined): StationLocation | null {
+  if (!value) return null;
+  const text = (value.text || '').normalize('NFC').trim().replace(/\s+/gu, ' ');
+  if (text) return { text: text.slice(0, stationLocationTextMax) };
+  if (value.placeId && value.placeName && Number.isFinite(value.lat) && Number.isFinite(value.lng))
+    return { placeId: value.placeId, placeName: value.placeName.slice(0, 80), lat: value.lat, lng: value.lng };
+  return null;
+}
+export const stationLocationLabel = (value: StationLocation | null | undefined) => value?.text || value?.placeName || '';
+
+/** Every distinct free-text station location across all events, newest event first. No cap: older ones stay selectable. */
+export async function collectStationTexts(
+  readEvents: () => Promise<{ id: string; start?: unknown }[]>,
+  readStaffing: (eventId: string) => Promise<{ location?: StationLocation | null }[]>,
+  millis: (start: unknown) => number,
+): Promise<string[]> {
+  const events = (await readEvents()).slice().sort((a, b) => millis(b.start) - millis(a.start));
+  const seen = new Set<string>(), out: string[] = [];
+  for (let i = 0; i < events.length; i += 15) {
+    const lists = await Promise.all(events.slice(i, i + 15).map((x) => readStaffing(x.id)));
+    for (const rows of lists) for (const r of rows) { const t = r.location?.text; if (t && !seen.has(t)) { seen.add(t); out.push(t); } }
+  }
+  return out;
+}

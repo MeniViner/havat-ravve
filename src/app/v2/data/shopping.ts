@@ -4,7 +4,7 @@ import { isFemale as sharedIsFemale } from '../gender';
 // and a write outside a trip keeps exactly the old document shape. All "now" from clock.ts, all writes offline-first via db.ts.
 import { useMemo } from 'react';
 import { categoryName, customCategoryId, customCategoryName, type CustomShoppingCategory } from '../../../../shared/shopping-categories';
-import { useList, useDoc, write, newId } from '../../db';
+import { useList, useDoc, write, newId, pull, push } from '../../db';
 import { nowIso, nowMs, todayKey, dateKeyOf } from '../../clock';
 import { activityOp, logActivity, useActivityFor } from '../../activity';
 import { useDemo, useDemoStates } from '../../demo/store';
@@ -173,6 +173,7 @@ export function timeline(item: ShoppingItem, acts: Activity[], history: Shopping
     else if (a.action === 'unbought') t = `${g(n, 'החזיר', 'החזירה')} לרשימה`;
     else if (a.action === 'unavailable') t = `${g(n, 'סימן', 'סימנה')} שלא היה במדף`;
     else if (a.action === 'photo') t = `${g(n, 'הוסיף', 'הוסיפה')} תמונה`;
+    else if (a.action === 'mainPhoto') t = `${g(n, 'הגדיר', 'הגדירה')} תמונה ראשית`;
     else continue;
     lines.push({ at: a.at, text: `${who} ${t}` });
   }
@@ -260,9 +261,35 @@ export async function setItemQty(item: ShoppingItem, qty: string) {
   await write.update('shopping', item.id, { qty: qty.slice(0, 40), updatedAt: nowIso() });
 }
 export const logQtyChange = (actor: Actor, item: ShoppingItem, qty: string) => logActivity(actor, 'shopping', item.id, 'edited', `${item.title}${qtyPart(qty)}`);
+// Ignore malformed entries written before the gallery rules checked every photo.
+const renderableGalleryPhoto = (p: unknown): p is string => typeof p === 'string' && (
+  (p.length <= 400000 && /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(p)) ||
+  /^https:\/\/havat-ravve-api\.meniviner\.workers\.dev\/v1\/files\/(avatar|task|shopping|place|event|eventfile|stall)\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{32}\.(jpg|webp|png)$/.test(p)
+);
+/** The selected or legacy photo comes first; otherwise use the gallery's first addition. */
+export const photosOf = (item: Pick<ShoppingItem, 'photo' | 'photos'>): string[] =>
+  [...new Set([item.photo, ...(Array.isArray(item.photos) ? item.photos : [])].filter(renderableGalleryPhoto))];
+
 export async function setItemPhoto(actor: Actor, item: ShoppingItem, photo: string) {
-  await write.update('shopping', item.id, { photo, updatedAt: nowIso() });
+  const previous = photosOf(item)[0];
+  await write.update('shopping', item.id, { photo, ...(previous ? { photos: pull(previous) } : {}), updatedAt: nowIso() });
   logActivity(actor, 'shopping', item.id, 'photo', item.title);
+}
+/** Append without replacing photos added since this device fetched the item. */
+export async function addItemPhoto(actor: Actor, item: ShoppingItem, photo: string) {
+  const photos = photosOf(item);
+  if (photos.includes(photo)) return;
+  if (photos.length >= 6) throw new Error('אפשר לשמור עד 6 תמונות לפריט.');
+  await write.update('shopping', item.id, { photos: push(photo), updatedAt: nowIso() });
+  logActivity(actor, 'shopping', item.id, 'photo', item.title);
+}
+/** Select a main photo, keeping the previous legacy primary in the gallery. */
+export async function setMainItemPhoto(actor: Actor, item: ShoppingItem, photo: string) {
+  if (!photosOf(item).includes(photo)) throw new Error('התמונה לא נמצאת בגלריה.');
+  const previous = item.photo;
+  const preserve = renderableGalleryPhoto(previous) && !item.photos?.includes(previous);
+  await write.update('shopping', item.id, { photo, ...(preserve ? { photos: push(previous) } : {}), updatedAt: nowIso() });
+  logActivity(actor, 'shopping', item.id, 'mainPhoto', item.title);
 }
 /** Deletes when the undo window closes (as the old screen did): undo never has to re-create someone else's item,
  *  which the rules refuse. Returns the undo. */

@@ -9,7 +9,7 @@ import { deferDelete, isHidden, useHiddenVersion } from '../../defer';
 import { nowIso, nowMs, todayKey, dateKeyOf } from '../../clock';
 import { activityOp, logActivity, taskKind } from '../../activity';
 import { addTask, editTask, editShopping, type NewTask } from '../../store';
-import { addShopItem, setItemPhoto } from './shopping';
+import { addShopItem, photosOf, setItemPhoto } from './shopping';
 import { notify } from './notify';
 import { byPriority } from '../../taskOrder';
 import { firstName, hhmm, dayName, ddmm, daysFromToday } from '../format';
@@ -637,7 +637,7 @@ export async function createShopping(actor: Actor, data: ShopInput, team: Profil
 export async function updateShopping(actor: Actor, item: ShoppingItem, data: ShopInput) {
   const { photo, ...rest } = data;
   await editShopping(actor, item, { ...rest, title: rest.title.trim(), qty: rest.qty.trim(), note: rest.note.trim(), link: fixLink(rest.link) });
-  if (photo !== undefined && photo !== (item.photo || '')) await setItemPhoto(actor, item, photo);
+  if (photo !== undefined && photo !== (photosOf(item)[0] || '')) await setItemPhoto(actor, item, photo);
 }
 
 // ---------- recurring templates (L1, L2) ----------

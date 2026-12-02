@@ -9,7 +9,7 @@ import type { ScreenProps } from '../../ctx';
 import type { ShoppingCategory, ShoppingItem } from '../../../types';
 import {
   activeTripOf, tripRecipients, useShoppingCategories, addPlaceholder, addShopItem, catOfKey, deleteShopItem, doneThisMonth, doneToday, doneWord, first, listLabel, openOf, openOverline,
-  openToBuy, startTrip, suggestions, useShopping, useMyTrips, SUGGESTED, type ListKey,
+  openToBuy, photosOf, startTrip, suggestions, useShopping, useMyTrips, SUGGESTED, type ListKey,
 } from '../../data/shopping';
 import { TripRecipients } from './TripRecipients';
 import { agoLong, link, useMarkBought, UrgencyTag } from './common';
@@ -85,11 +85,12 @@ export function ShoppingRoot({ ctx, params }: ScreenProps) {
         <ListCard title={TO_BUY[cat] || 'לקנות'} count={rows.length}>
           {rows.map((i) => {
             const going = leaving.has(i.id);
+            const mainPhoto = photosOf(i)[0];
             const due = i.urgent && i.urgentDueAt && Number.isFinite(Date.parse(i.urgentDueAt)) ? i.urgentDueAt : '';
             return (
               <Row key={i.id} className={`shopping-list-row${going ? ' shopping-leaving' : ''}`} minHeight={48} done={going}
                 check={<><CheckButton checked={going} onChange={() => mark(i)} label={`${doneWord(i.category)}: ${i.title}`} />
-                  {i.photo && <button type="button" className="shopping-thumbnail" aria-label={`הגדלת תמונה של ${i.title}`} onClick={() => setPhoto(i)}><img loading="lazy" alt="" src={i.photo} /></button>}</>}
+                  {mainPhoto && <button type="button" className="shopping-thumbnail" aria-label={`הגדלת תמונה של ${i.title}`} onClick={() => setPhoto(i)}><img loading="lazy" alt="" src={mainPhoto} /></button>}</>}
                 {...link(`/shopping/${i.id}`)} chevron={false}
                 swipe={going ? undefined : {
                   right: { label: doneWord(i.category), icon: 'check', tone: 'done', onAction: () => mark(i) },
@@ -116,7 +117,7 @@ export function ShoppingRoot({ ctx, params }: ScreenProps) {
           meta={[done.map((i) => i.title).join(', '), 'להיסטוריה'].filter(Boolean).join(' · ')} />
       </ListCard>
       <Sheet open={!!photo} onClose={() => setPhoto(null)} title={photo?.title || 'תמונה'}>
-        {photo && <img className="shopping-photo" src={photo.photo} alt={photo.title} />}
+        {photo && <img className="shopping-photo" src={photosOf(photo)[0]} alt={photo.title} />}
       </Sheet>
     </AppScreen>
   );

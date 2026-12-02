@@ -21,7 +21,7 @@ import {
   createTask, updateTask, createShopping, updateShopping, canDeleteTask, canEditTask, deleteTaskV2, saveTemplateV2, removeTemplate,
   type TaskInput,
 } from '../../data/tasks';
-import { catOfKey, useShoppingCategories, addShoppingCategory, listLabel as categoryLabel, suggestions, useShopping, SUGGESTED, deleteShopItem } from '../../data/shopping';
+import { photosOf, catOfKey, useShoppingCategories, addShoppingCategory, listLabel as categoryLabel, suggestions, useShopping, SUGGESTED, deleteShopItem } from '../../data/shopping';
 import { useFail, usePhotoPicker, takeStashedPhoto, dictate } from './shared';
 import { deleteItem } from './Task';
 import './tasks.css';
@@ -73,7 +73,7 @@ export function AddForm({ ctx, task, item, template, recurringStart, below }: Fo
   const initialText = template?.title ?? task?.title ?? item?.title ?? param('text');
   const [text, setText] = useState(initialText);
   const [kind, setKind] = useState<Kind>(item ? 'shopping' : task || fromRecurring ? 'task' : param('kind') === 'shopping' ? 'shopping' : initialText ? guessKind(initialText) : 'task');
-  const [photo, setPhoto] = useState(() => task?.photo ?? item?.photo ?? (param('photo') || param('camera') ? takeStashedPhoto() : ''));
+  const [photo, setPhoto] = useState(() => task?.photo ?? (item ? photosOf(item)[0] || '' : undefined) ?? (param('photo') || param('camera') ? takeStashedPhoto() : ''));
   const [note, setNote] = useState(template?.note ?? task?.note ?? item?.note ?? '');
   const [urgent, setUrgent] = useState<boolean | null>(task ? task.urgent : item ? item.urgent : null);
   const [busy, setBusy] = useState(false);

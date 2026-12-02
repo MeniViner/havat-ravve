@@ -231,6 +231,11 @@ try {
     check((await w(MGR, 'events.assignStation', { eventId, station: 'kitchen', uid: 'syn-staff2' })).status === 400, 'a new station needs its name');
     ok(await w(MGR, 'events.assignStation', { eventId, station: 'kitchen', stationName: 'מטבח', needed: 3, uid: 'syn-staff2' }), 'a new station with a name');
     check((await docOf(`events/${eventId}/staffing/kitchen`)).needed === 3, 'needed stored');
+    { await seed(`events/${eventId}/staffing/located`, { station: 'עמדה עם מקום', needed: 1, people: [], location: { text: 'ליד הכניסה הצפונית' } });
+      ok(await w(MGR, 'events.assignStation', { eventId, station: 'located', uid: 'syn-staff2' }), 'assign into a station that has a location');
+      const kept = await docOf(`events/${eventId}/staffing/located`);
+      check(kept.location?.text === 'ליד הכניסה הצפונית' && kept.people.length === 1, 'the API keeps the station location when it assigns someone', kept);
+      await fetch(`${DOCS}/events/${eventId}/staffing/located`, { method: 'DELETE', headers: admin }); }
     ok(await w(MGR, 'events.updateStationPerson', { eventId, station: 'gate', uid: 'syn-staff', hours: '20:00-23:00' }), 'updateStationPerson');
     check((await docOf(`events/${eventId}/staffing/gate`)).people[0].hours === '20:00-23:00' && (await acts(eventId)).some((x) => x.text === 'ערב חנוכה: שעות בשער עודכנו'), 'hours changed, activity "שעות בשער עודכנו"');
     check((await w(MGR, 'events.updateStationPerson', { eventId, station: 'gate', uid: 'syn-staff', hours: 'ערב' })).status === 400, 'hours must look like 16:00-20:00');

@@ -10,7 +10,7 @@ import type { Actor } from '../../types';
 import type { TeamCtx } from '../../ctx';
 import {
   sortSteps, stepNumber, shortTitle, nextN, splitNs, planSteps, parseDeadline, allDone,
-  type ProjectDoc, type StepDoc, type DraftStep,
+  type Audience, type ProjectDoc, type StepDoc, type DraftStep,
 } from '../screens/projects/logic';
 
 export type { ProjectDoc, StepDoc, DraftStep };
@@ -23,6 +23,11 @@ export const stepLink = (pid: string, sid: string) => `/projects/${pid}/steps/${
 /** Every project (the collection is small: a handful active, a few dozen done). Managers only: staff must not even ask. */
 export function useProjects(enabled: boolean) {
   return useList<ProjectDoc>(PROJECTS, {}, enabled);
+}
+/** The projects this person may see: every project for a manager, only the ones open to volunteers for everyone else
+ *  (the query itself says so: the rules refuse a list that could include a managers-only project). */
+export function useVisibleProjects(manager: boolean, enabled = true) {
+  return useList<ProjectDoc>(PROJECTS, manager ? {} : { where: [['audience', '==', 'team']] }, enabled);
 }
 export function useProject(pid: string, enabled = true) {
   return useDoc<ProjectDoc>(`${PROJECTS}/${pid}`, enabled && !!pid);
@@ -42,12 +47,12 @@ const SLOTS = 10;
 /** Steps assigned to me or done by me, across active projects (open ones first, by due date). Managers only.
  *  Hooks cannot loop over a changing list, so this listens to a fixed number of project slots (the active few). */
 export function useMySteps(ctx: Pick<TeamCtx, 'manager' | 'user'>): { items: MyStep[]; loading: boolean } {
-  const projects = useProjects(ctx.manager);
+  const projects = useVisibleProjects(ctx.manager);
   const active = useMemo(() => projects.items.filter((p) => p.status !== 'done').sort((a, b) => a.id.localeCompare(b.id)).slice(0, SLOTS), [projects.items]);
   const lists = Array.from({ length: SLOTS }, (_, i) => {
     const pid = active[i]?.id || '';
     // eslint-disable-next-line react-hooks/rules-of-hooks -- fixed count of calls, always in the same order
-    return useList<StepDoc>(stepsPath(pid || '_'), {}, ctx.manager && !!pid);
+    return useList<StepDoc>(stepsPath(pid || '_'), {}, !!pid);
   });
   const uid = ctx.user.uid;
   const loading = projects.loading || lists.some((l) => l.loading);
@@ -73,7 +78,7 @@ type Who = Pick<TeamCtx, 'actor'>;
 const memberPatch = (a: Actor) => ({ members: push(a), memberUids: push(a.uid) });
 
 /** P5 "יצירת הפרויקט": the project and its steps in one batch; people given a step get a notification. Returns the new id. */
-export async function createProject(ctx: Who, form: { title: string; deadline: string; steps: DraftStep[]; eventId?:string }): Promise<string> {
+export async function createProject(ctx: Who, form: { title: string; deadline: string; steps: DraftStep[]; eventId?:string; audience?: Audience }): Promise<string> {
   const at = nowIso(); const me = ctx.actor;
   const pid = newId(PROJECTS);
   const plan = planSteps(form.steps, []);
@@ -81,7 +86,7 @@ export async function createProject(ctx: Who, form: { title: string; deadline: s
   for (const s of plan.create) if (s.assignee && !members.some((m) => m.uid === s.assignee!.uid)) members.push(s.assignee);
   const project: ProjectDoc = {
     id: pid, ...(form.eventId ? {eventId:form.eventId} : {}), title: form.title.trim(), goal: form.title.trim(), ...parseDeadline(form.deadline),
-    members, memberUids: members.map((m) => m.uid), status: 'active', createdBy: me, createdAt: at, updatedAt: at, doneAt: null,
+    members, memberUids: members.map((m) => m.uid), status: 'active', ...(form.audience === 'team' ? { audience: 'team' as const } : {}), createdBy: me, createdAt: at, updatedAt: at, doneAt: null,
   } as ProjectDoc;
   if (!project.deadlineText) delete project.deadlineText;
   const col = stepsPath(pid);
@@ -103,7 +108,7 @@ const notifyAssigned = (by: Actor, p: Pick<ProjectDoc, 'id' | 'title'>, sid: str
 
 /** P5 in edit mode. Assignee changes are checked against the server copy: if someone took or released the step since the
  *  form opened, nothing is saved and ConflictError is thrown (X1). Cleared rows delete their (open) step. */
-export async function saveProject(ctx: Who, project: ProjectDoc, loaded: StepDoc[], form: { title: string; deadline: string; steps: DraftStep[] }) {
+export async function saveProject(ctx: Who, project: ProjectDoc, loaded: StepDoc[], form: { title: string; deadline: string; steps: DraftStep[]; audience?: Audience }) {
   const at = nowIso(); const me = ctx.actor;
   const plan = planSteps(form.steps, loaded);
   const col = stepsPath(project.id);
@@ -141,6 +146,7 @@ export async function saveProject(ctx: Who, project: ProjectDoc, loaded: StepDoc
     const fresh = joiners.filter((a, i) => !known.has(a.uid) && joiners.findIndex((b) => b.uid === a.uid) === i);
     tx.update(PROJECTS, project.id, {
       title: form.title.trim(), goal: form.title.trim(), deadline: dl.deadline, deadlineText: dl.deadlineText || '', updatedAt: at,
+      ...(form.audience && form.audience !== (project.audience || 'managers') ? { audience: form.audience } : {}),
       ...(fresh.length ? { members: push(...fresh), memberUids: push(...fresh.map((a) => a.uid)) } : {}),
     });
     const log = activityOp(me, 'project', project.id, 'edited', 'פרויקט');
@@ -161,6 +167,12 @@ export async function deleteProject(actor: Actor, project: ProjectDoc, steps: Pi
   ]);
 }
 
+// Rules tie a volunteer audit entry to the exact step change in the same commit.
+function stepActivity(by: Actor, pid: string, sid: string, at: string, action: string, text = 'צעד בפרויקט') {
+  const op = activityOp(by, 'project', pid, action, text);
+  return { ...op, data: { ...op.data, projectStepId: sid, at } };
+}
+
 /** "לקחת": only if the step is still free and open. */
 export async function takeStep(ctx: Who, pid: string, sid: string) {
   const me = ctx.actor; const at = nowIso();
@@ -169,7 +181,7 @@ export async function takeStep(ctx: Who, pid: string, sid: string) {
     if (!s || s.done || (s.assignee && s.assignee.uid !== me.uid)) throw new ConflictError();
     tx.update(stepsPath(pid), sid, { assignee: me, updatedAt: at });
     tx.update(PROJECTS, pid, { ...memberPatch(me), updatedAt: at });
-    const log = activityOp(me, 'project', pid, 'assigned', 'צעד בפרויקט');
+    const log = stepActivity(me, pid, sid, at, 'assigned');
     tx.set(log.col, log.id, log.data);
   });
 }
@@ -180,7 +192,7 @@ export async function releaseStep(ctx: Who, pid: string, sid: string) {
     const s = await tx.get<StepDoc>(stepsPath(pid), sid);
     if (!s || s.done || s.assignee?.uid !== me.uid) throw new ConflictError();
     tx.update(stepsPath(pid), sid, { assignee: null, updatedAt: at });
-    const log = activityOp(me, 'project', pid, 'released', 'צעד בפרויקט');
+    const log = stepActivity(me, pid, sid, at, 'released');
     tx.set(log.col, log.id, log.data);
   });
 }
@@ -193,7 +205,7 @@ export async function completeStep(ctx: Who, pid: string, sid: string, steps: Pi
     if (!s || s.done) throw new ConflictError();
     tx.update(stepsPath(pid), sid, { done: true, doneBy: me, doneAt: at, updatedAt: at });
     tx.update(PROJECTS, pid, { ...memberPatch(me), updatedAt: at, ...(last ? { status: 'done', doneAt: at } : {}) });
-    const log = activityOp(me, 'project', pid, 'done', 'צעד בפרויקט');
+    const log = stepActivity(me, pid, sid, at, 'done');
     tx.set(log.col, log.id, log.data);
   });
 }
@@ -203,7 +215,7 @@ export async function reopenStep(ctx: Who, pid: string, sid: string) {
   await write.batch([
     { op: 'update', col: stepsPath(pid), id: sid, data: { done: false, doneBy: null, doneAt: null, updatedAt: at } },
     { op: 'update', col: PROJECTS, id: pid, data: { status: 'active', doneAt: null, updatedAt: at } },
-    activityOp(ctx.actor, 'project', pid, 'undone', 'צעד בפרויקט'),
+    stepActivity(ctx.actor, pid, sid, at, 'undone'),
   ]);
 }
 /** P4 "שליחה": a short update in the step's thread; the project's selected members get an in-app notification (no push). */
@@ -212,7 +224,7 @@ export async function postUpdate(ctx: Who, project: ProjectDoc, step: StepDoc, t
   const at = nowIso();
   await write.batch([
     { op: 'update', col: stepsPath(project.id), id: step.id, data: { updates: push({ by: ctx.actor, at, text: t }), updatedAt: at } },
-    activityOp(ctx.actor, 'project', project.id, 'edited', 'עדכון לצעד בפרויקט'),
+    stepActivity(ctx.actor, project.id, step.id, at, 'edited', 'עדכון לצעד בפרויקט'),
   ]);
   const to = [...(project.memberUids || project.members.map((m) => m.uid)), step.assignee?.uid || ''];
   void notify(to, { kind: 'task', title: `עדכון ב${shortTitle(project)}`, sub: `${step.title}: ${t}`.slice(0, 140), link: stepLink(project.id, step.id), refId: step.id, by: ctx.actor, push: false }).catch(() => {});

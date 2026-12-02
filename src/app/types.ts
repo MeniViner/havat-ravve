@@ -114,6 +114,8 @@ export type ShoppingItem = {
   note: string;
   link: string;
   photo?: string;
+  /** Every photo of the item (up to 6); `photo` stays the main one the lists show. Missing on older items. */
+  photos?: string[];
   category: ShoppingCategory;
   qty: string;
   urgent: boolean;
@@ -243,10 +245,14 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export type NotificationType = 'visit' | 'donation' | 'join' | 'order' | 'receipt' | 'tab' | 'claim' | 'contact';
-export type ContactGuest = { id: string; accountUid: string; customerNumber?: number; method: 'email' | 'phone'; reply: string; createdAt: string };
+/** method 'app': the sender asked to be answered inside the app (signed in, accountUid is the verified account). subject/message are copied only on records made after on-site replies; older records have none and stay manager-only. */
+export type ContactGuest = { id: string; accountUid: string; customerNumber?: number; method: 'email' | 'phone' | 'whatsapp' | 'app'; reply: string; createdAt: string; subject?: string; message?: string;
+  /** true only on inquiries the Worker created for a verified signed-in sender who chose "answer me in the app". Gates the requester's read access and managers' in-app answers; older linked records never have it. */ inAppAccess?: boolean };
+/** A manager's answer to an inquiry made by a signed-in account. accountUid is copied from the inquiry so only that account (and managers) can read it. */
+export type ContactReply = { id: string; contactId: string; accountUid: string; text: string; by: Actor; createdAt: string };
 export type AppNotification = { id: string; contactId?: string; type: NotificationType; title: string; text: string; link: string; refId: string; createdAt: string; handled: boolean; handledBy: Actor | null; handledAt: string | null };
 
-export type CalendarKind = 'manual' | 'visit' | 'event' | 'presence' | 'meeting' | 'planning';
+export type CalendarKind = 'manual' | 'visit' | 'event' | 'presence' | 'meeting' | 'planning' | 'today';
 export type CalendarItem = { id: string; ownerUid: string; ownerName: string; title: string; date: string; time: string; kind: CalendarKind; refId: string; createdAt: string;
   /** v2 (optional): presence hours; 'HH:MM' strings. Missing on older presence = all day. */ from?: string; to?: string; note?: string; audience?: 'all' | 'managers'; participants?: string[]; reminder?: string;
   /** v2: when the Worker should send the reminder (ISO) and when it did. */ remindAt?: string | null; reminderSentAt?: string | null };
@@ -260,6 +266,8 @@ export type Project = {
   members: Actor[]; status: 'active' | 'done'; createdBy: Actor; createdAt: string; updatedAt: string;
   /** uids of members (rules and queries); short name for compact places (P4, P6); when the last step was done. */
   memberUids?: string[]; short?: string; doneAt?: string | null;
+  /** Who can see (and take steps in) the project: managers only, or managers and volunteers. Missing on older projects = managers only. */
+  audience?: 'managers' | 'team';
 };
 /** projects/{pid}/steps/{sid} */
 export type ProjectStep = {
@@ -317,7 +325,7 @@ export type GateScan = { id: string; eventId: string; ticketId: string; orderId:
 export type LiveCounters = { entered: number; paidAtGate: number; payLater: number; payLaterAmount: number; rejected: number; scans: number; perHalfHour: Record<string, number> };
 
 /** events/{id}/staffing/{station} (V4). */
-export type Staffing = { id: string; station: string; people: import('../../shared/work-stations').StationPerson[]; needed: number };
+export type Staffing = { id: string; station: string; people: import('../../shared/work-stations').StationPerson[]; needed: number; location?: import('../../shared/work-stations').StationLocation };
 
 /** Event close (Y5). Stored on the event document as `closed`. */
 /** events/{id}.closed. Public with the event, so it holds no money: the cash counts live in events/{id}/counters/cash (managers only). */
