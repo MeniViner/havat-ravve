@@ -1,3 +1,4 @@
+import { galleryPhotos } from '../../../../shared/photo-gallery';
 // Tasks area (v2): pure helpers (tested in tests/v2-tasks.mjs), data hooks and actions for tasks, places, recurring templates,
 // the shared add form (tasks and shopping items) and the day summary. Everything goes through db.ts: the same code runs on the
 // demo sandbox and on Firestore, and every write is applied locally at once (offline first). Take / release / assign use
@@ -527,23 +528,28 @@ export async function setDoneDetails(actor: Actor, t: Task, data: { donePhoto?: 
   logActivity(actor, taskKind(t), t.id, data.donePhoto !== undefined ? 'photo' : 'note', `${short(t.title)}${patch.doneNote ? ': ' + patch.doneNote : ''}`);
 }
 /** All of a task's photos, main first: `photo` stays the main one; `photos` holds the full set (older tasks carry only `photo`). */
-export const taskPhotosOf = (t: Pick<Task, 'photo' | 'photos'>): string[] => {
-  const all = [...new Set([...(t.photo ? [t.photo] : []), ...(t.photos ?? [])])];
-  return all.slice(0, 6);
-};
-/** Adds one more photo (up to 6). The first photo also becomes the main one. */
+export const taskPhotosOf = galleryPhotos;
+/** Adds one more photo against the current stored task; never overwrite an unseen addition. */
 export async function addTaskPhoto(actor: Actor, t: Task, photo: string) {
-  const photos = [...new Set([...taskPhotosOf(t), photo])].slice(0, 6);
-  await write.update('tasks', t.id, { photos, ...(t.photo ? {} : { photo }), updatedAt: nowIso() });
-  logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
+  const changed = await transact(async (tx) => {
+    const current = await tx.get<Task>('tasks', t.id);
+    if (!current) throw new ConflictError('המשימה כבר לא קיימת');
+    const photos = taskPhotosOf(current);
+    if (photos.includes(photo)) return false;
+    if (photos.length >= 6) throw new ConflictError('אפשר לשמור עד 6 תמונות במשימה');
+    photos.push(photo);
+    tx.update('tasks', t.id, { photo: photos[0], photos, updatedAt: nowIso() });
+    return true;
+  }, { serverOnly: true });
+  if (changed) logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
 }
-/** Chooses which of the task's photos is the main one. */
-export async function setMainTaskPhoto(actor: Actor, t: Task, photo: string) {
-  await write.update('tasks', t.id, { photo, photos: taskPhotosOf(t), updatedAt: nowIso() });
-}
-export async function setTaskPhoto(actor: Actor, t: Task, photo: string) {
-  await write.update('tasks', t.id, { photo, updatedAt: nowIso() });
-  logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
+/** Choose the main photo without rewriting the other gallery entries. */
+export async function setMainTaskPhoto(_actor: Actor, t: Task, photo: string) {
+  await transact(async (tx) => {
+    const current = await tx.get<Task>('tasks', t.id);
+    if (!current || !taskPhotosOf(current).includes(photo)) throw new ConflictError('התמונה כבר לא קיימת במשימה');
+    tx.update('tasks', t.id, { photo, photos: taskPhotosOf(current), updatedAt: nowIso() });
+  }, { serverOnly: true });
 }
 /** X1 for a take that came second: "לא נשמר. נועה לקחה את המשימה לפני רגע". `by` lets the screen re-word it with the profile. */
 export const takenText = (by: Actor, profileOf?: ProfileOf) => `לא נשמר. ${firstName(by.name)} ${gwA(by, 'לקח', 'לקחה', profileOf)} את המשימה לפני רגע`;
@@ -614,11 +620,6 @@ export async function createTask(actor: Actor, data: TaskInput) {
   return id;
 }
 export async function updateTask(actor: Actor, t: Task, data: Partial<TaskInput>) {
-  // the form's single photo is the main one: replacing or removing it keeps the other photos
-  if (data.photo !== undefined && data.photo !== (t.photo || '')) {
-    const rest = taskPhotosOf(t).filter((p) => p !== t.photo);
-    data = { ...data, photos: (data.photo ? [data.photo, ...rest] : rest).slice(0, 6) } as Partial<TaskInput>;
-  }
   await editTask(actor, t, data);
   if (data.assignee && data.assignee.uid !== t.assignee?.uid) await notify([data.assignee.uid], { kind: 'task', title: `משימה חדשה: ${short(data.title || t.title)}`, sub: `${firstName(actor.name)} ${gwA(actor, "העביר", "העבירה")} אליך`, link: `/tasks/${t.id}`, refId: t.id, by: actor }).catch(() => {});
 }

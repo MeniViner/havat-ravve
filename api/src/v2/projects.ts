@@ -113,13 +113,19 @@ async function parseDrafts(c: Ctx, raw: string): Promise<Draft[]> {
 const STEPS_HE = 'הצעדים לפי הסדר, JSON: [{"id":"<קיים, מתוך projects.get>","title":"...","assignee":"<uid>"|null}]. בלי id = צעד חדש; assignee null = פנוי; בלי assignee = בלי שינוי';
 async function projectFor(c: Ctx, pid: string) { return mustGet(c.fs, P, pid, c.tx, 'project'); }
 async function stepFor(c: Ctx, pid: string, sid: string) { return mustGet(c.fs, stepsCol(pid), sid, c.tx, 'step'); }
+/** A volunteer (staff) works only in a project opened to them (audience 'team'): firestore.rules projects/steps. */
+const teamOpen = (d: Record<string, unknown>) => d.audience === 'team';
+function gateStep(c: Ctx, p: Doc) {
+  if (!isManager(c.caller) && !teamOpen(p.data)) throw new ApiError('NOT_FOUND', 'project record not found');
+}
+const AUD = { type: 'enum', values: ['managers', 'team'], he: 'מי רואה: managers מנהלים בלבד, team מנהלים ומתנדבים (ברירת מחדל: מנהלים בלבד)' } as Param;
 const conflict = (message: string, details: Record<string, unknown> = {}) => new ApiError('STALE_WRITE', message, details);
 const MGR_NOTE = 'Managers and owners edit projects. Staff can read projects assigned to an event. Activity entries are visible to managers and owners.';
 const STEPS_NOTE = 'steps is a string that holds a JSON array (send the array serialized, not as an array): [{"id":"<existing id>","title":"...","assignee":"<uid>"|null}]. No id = a new step; assignee null = free; no assignee key = unchanged.';
 
 // createProject()
 def('projects.create', 'projects:write', 'יצירת פרויקט עם צעדים (מי שמקבל צעד מקבל התראה)', {
-  eventId: { type: 'id', he: 'קישור לאירוע' }, title: str(120, 'לאן רוצים להגיע', true, 1), deadline: str(60, 'עד מתי: תאריך (27.11, 2026-11-27) או טקסט חופשי ("סוף דצמבר")'), steps: str(12000, STEPS_HE),
+  eventId: { type: 'id', he: 'קישור לאירוע' }, audience: AUD, title: str(120, 'לאן רוצים להגיע', true, 1), deadline: str(60, 'עד מתי: תאריך (27.11, 2026-11-27) או טקסט חופשי ("סוף דצמבר")'), steps: str(12000, STEPS_HE),
 }, async (c) => {
   const at = nowIso(); const me = c.me;
   const pid = autoId();
@@ -130,7 +136,7 @@ def('projects.create', 'projects:write', 'יצירת פרויקט עם צעדי�
   const dl = parseDeadline(c.input.deadline || '');
   const doc: Record<string, unknown> = {
     id: pid, ...(c.input.eventId ? { eventId: c.input.eventId } : {}), title: c.input.title, goal: c.input.title, deadline: dl.deadline, ...(dl.deadlineText ? { deadlineText: dl.deadlineText } : {}),
-    members, memberUids: members.map((m) => m.uid), status: 'active', createdBy: me, createdAt: at, updatedAt: at, doneAt: null,
+    ...(c.input.audience === 'team' ? { audience: 'team' } : {}), members, memberUids: members.map((m) => m.uid), status: 'active', createdBy: me, createdAt: at, updatedAt: at, doneAt: null,
   };
   const col = stepsCol(pid);
   const created = plan.create.map((s) => ({ ...s, id: autoId() }));
@@ -141,7 +147,7 @@ def('projects.create', 'projects:write', 'יצירת פרויקט עם צעדי�
 
 // saveProject()
 def('projects.update', 'projects:write', 'עריכת פרויקט: שם, יעד, והצעדים (הוספה, שינוי, מחיקה של צעד פתוח שהוסר)', {
-  ifUpdatedAt: IF_UPDATED_AT as Param, projectId: req(), eventId: str(80, 'מזהה אירוע; מחרוזת ריקה לניתוק'), title: str(120, 'לאן רוצים להגיע', false, 1), deadline: str(60, 'עד מתי (ריק מסיר)'), steps: str(12000, STEPS_HE),
+  ifUpdatedAt: IF_UPDATED_AT as Param, projectId: req(), audience: AUD, eventId: str(80, 'מזהה אירוע; מחרוזת ריקה לניתוק'), title: str(120, 'לאן רוצים להגיע', false, 1), deadline: str(60, 'עד מתי (ריק מסיר)'), steps: str(12000, STEPS_HE),
 }, async (c) => {
   const p = await projectFor(c, c.input.projectId);
   fresh(p, c.input.ifUpdatedAt);
@@ -178,7 +184,7 @@ def('projects.update', 'projects:write', 'עריכת פרויקט: שם, יעד,
     if (!/^[\w-]{1,80}$/.test(c.input.eventId)) throw invalid('eventId', 'invalid event id');
     await mustGet(c.fs, 'events', c.input.eventId, c.tx, 'event');
   }
-  const ppatch: Record<string, unknown> = { ...(c.input.eventId != null ? { eventId: c.input.eventId } : {}), title, goal: title, deadline: dl.deadline, deadlineText: dl.deadlineText || '', updatedAt: at, ...(fresh_.length ? withMembers(p.data, fresh_) : {}) };
+  const ppatch: Record<string, unknown> = { ...(c.input.eventId != null ? { eventId: c.input.eventId } : {}), ...(c.input.audience ? { audience: c.input.audience } : {}), title, goal: title, deadline: dl.deadline, deadlineText: dl.deadlineText || '', updatedAt: at, ...(fresh_.length ? withMembers(p.data, fresh_) : {}) };
   writes.push(c.fs.patch(P, p.id, ppatch, p.updateTime));
   const total = plan.update.length + created.length;
   const pd = { ...p.data, title, id: p.id };
@@ -204,6 +210,7 @@ const stepRef = { projectId: req('הפרויקט'), stepId: req('הצעד (מת�
 // takeStep(): only if the step is still free and open
 def('projects.takeStep', 'projects:write', 'לקחת צעד פנוי בפרויקט על עצמי', stepRef, async (c) => {
   const p = await projectFor(c, c.input.projectId);
+  gateStep(c, p);
   const s = await stepFor(c, p.id, c.input.stepId);
   const cur = (s.data.assignee as Person | null) || null;
   if (s.data.done) throw conflict('the step is already done', { reason: 'done' });
@@ -214,21 +221,24 @@ def('projects.takeStep', 'projects:write', 'לקחת צעד פנוי בפרוי�
     writes: [c.fs.patch(stepsCol(p.id), s.id, { assignee: c.me, updatedAt: at }, s.updateTime), c.fs.patch(P, p.id, { ...withMembers(p.data, [c.me]), updatedAt: at }, p.updateTime)],
     refs: [{ col: stepsCol(p.id), id: s.id, expected: { assignee: c.me } }], data: { changed: true },
   };
-}, ['409 STALE_WRITE when someone else holds it or it is done.']);
+}, ['409 STALE_WRITE when someone else holds it or it is done.'], ['projects:take']);
 
 // releaseStep(): only my own open step
 def('projects.releaseStep', 'projects:write', 'לשחרר צעד שלי בפרויקט', stepRef, async (c) => {
   const p = await projectFor(c, c.input.projectId);
+  gateStep(c, p);
   const s = await stepFor(c, p.id, c.input.stepId);
   if (s.data.done || (s.data.assignee as Person | null)?.uid !== c.me.uid) throw conflict('the step is not yours, or it is done', { reason: 'not_mine', assignee: s.data.assignee ?? null });
   return { writes: [c.fs.patch(stepsCol(p.id), s.id, { assignee: null, updatedAt: nowIso() }, s.updateTime)], refs: [{ col: stepsCol(p.id), id: s.id, expected: { assignee: null } }] };
-}, ['Only your own open step (409 STALE_WRITE otherwise).']);
+}, ['Only your own open step (409 STALE_WRITE otherwise).'], ['projects:take']);
 
 // completeStep(): the last open step closes the project
 def('projects.completeStep', 'projects:write', 'סימון צעד כבוצע (האחרון שנשאר סוגר את הפרויקט)', stepRef, async (c) => {
   const p = await projectFor(c, c.input.projectId);
+  gateStep(c, p);
   const s = await stepFor(c, p.id, c.input.stepId);
   if (s.data.done) throw conflict('the step is already done', { reason: 'done' });
+  if (!isManager(c.caller) && (s.data.assignee as Person | null)?.uid !== c.me.uid) throw conflict('a volunteer finishes only a step that is on them', { reason: 'not_mine', assignee: s.data.assignee ?? null });
   const all = (await stepsOf(c.fs, p.id)).map((d) => (d.id === s.id ? { done: true } : { done: !!d.data.done }));
   const last = all.length > 0 && all.every((x) => x.done);
   const at = nowIso();
@@ -240,23 +250,26 @@ def('projects.completeStep', 'projects:write', 'סימון צעד כבוצע (ה
     refs: [{ col: stepsCol(p.id), id: s.id, expected: { done: true } }, { col: P, id: p.id, expected: { status: last ? 'done' : p.data.status } }],
     data: { projectDone: last },
   };
-}, ['Done by the calling person. "projectDone": true when it was the last open step (the project is marked done).']);
+}, ['Done by the calling person. "projectDone": true when it was the last open step (the project is marked done).'], ['projects:take']);
 
 // reopenStep(): undo of "בוצע"; the project is active again
 def('projects.reopenStep', 'projects:write', 'החזרת צעד שבוצע לרשימה (הפרויקט חוזר להיות פעיל)', stepRef, async (c) => {
   const p = await projectFor(c, c.input.projectId);
+  gateStep(c, p);
   const s = await stepFor(c, p.id, c.input.stepId);
   if (!s.data.done) return { writes: [], refs: [{ col: stepsCol(p.id), id: s.id }], data: { changed: false } };
+  if (!isManager(c.caller) && (s.data.doneBy as Person | null)?.uid !== c.me.uid) throw conflict('a volunteer reopens only a step they finished', { reason: 'not_mine' });
   const at = nowIso();
   return {
     writes: [c.fs.patch(stepsCol(p.id), s.id, { done: false, doneBy: null, doneAt: null, updatedAt: at }, s.updateTime), c.fs.patch(P, p.id, { status: 'active', doneAt: null, updatedAt: at }, p.updateTime)],
     refs: [{ col: stepsCol(p.id), id: s.id, expected: { done: false } }], data: { changed: true },
   };
-});
+}, [], ['projects:take']);
 
 // postUpdate(): a short update in the step's thread; the project's members and the assignee are told in the app (no push)
 def('projects.postUpdate', 'projects:write', 'עדכון קצר בשרשור של צעד (חברי הפרויקט מקבלים התראה באפליקציה)', { ...stepRef, text: str(500, 'העדכון', true, 1) }, async (c) => {
   const p = await projectFor(c, c.input.projectId);
+  gateStep(c, p);
   const s = await stepFor(c, p.id, c.input.stepId);
   const updates = ((s.data.updates as unknown[]) || []);
   if (updates.length >= 300) throw invalid('text', 'this step already has 300 updates');
@@ -270,7 +283,7 @@ def('projects.postUpdate', 'projects:write', 'עדכון קצר בשרשור ש�
     ],
     refs: [{ col: stepsCol(p.id), id: s.id }],
   };
-});
+}, [], ['projects:take']);
 
 // splitStep(): sub-steps right after the step, with its assignee and due date
 def('projects.splitStep', 'projects:write', 'פיצול צעד לתתי־צעדים (באים מיד אחריו, עם אותו אחראי ותאריך)', { ...stepRef, titles: { type: 'stringList', maxItems: 20, maxLength: 200, required: true, he: 'שמות תתי־הצעדים' } }, async (c) => {
@@ -317,8 +330,8 @@ const projectsResource: ResourceDef = {
   name: 'projects', col: P, path: '/v1/projects', scope: 'projects:read',
   he: 'פרויקטים של המנהלים: יעד, תאריך, חברים, מצב, וכל הצעדים שלהם לפי הסדר',
   order: { field: 'createdAt', dir: 'ASCENDING' },
-  restrict: (c) => (isManager(c) ? [] : null),
-  visible: (c) => isManager(c),
+  restrict: (c) => (isManager(c) ? [] : [{ fieldFilter: { field: { fieldPath: 'audience' }, op: 'EQUAL', value: { stringValue: 'team' } } }]),
+  visible: (c, d) => isManager(c) || teamOpen(d),
   // every project comes with its steps in display order and the counts the cards show
   redact: async (fs, _c, items) => Promise.all(items.map(async (it) => {
     const steps = sortSteps((await stepsOf(fs, String(it.id))).map((d) => ({ ...project(stepsCol(String(it.id)), d.id, d.data), n: Number(d.data.n) || 0 } as Record<string, unknown> & { n: number })));

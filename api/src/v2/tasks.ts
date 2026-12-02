@@ -1,6 +1,7 @@
 // Tasks and shopping actions of the redesigned app (v2) that the older catalog lacked: take / release, photos, a shopping item
 // for a task, "not on the shelf", and the shopping trip. Each one writes what its function in src/app/v2/data/tasks.ts or
 // src/app/v2/data/shopping.ts writes (fields, activity, notifications), in one transaction with the idempotency record.
+import { galleryLinks, galleryPhotos, replaceGalleryMain } from '../../../shared/photo-gallery';
 import { ApiError, invalid } from '../http';
 import type { Param } from '../catalog';
 import type { Doc, Write } from '../firestore';
@@ -66,25 +67,24 @@ def('tasks.setPhoto', 'tasks:complete', 'תמונה למשימה (מה צריך 
   const t = await visibleTask(c, c.input.taskId);
   fresh(t, c.input.ifUpdatedAt);
   const photo = storedPhoto('photo', c.input.photo, true);
+  const patch = Array.isArray(t.data.photos) ? replaceGalleryMain(t.data, photo) : { photo };
   return {
-    writes: [c.fs.patch('tasks', t.id, { photo, updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
-    refs: [{ col: 'tasks', id: t.id, expected: { hasPhoto: !!photo } }],
+    writes: [c.fs.patch('tasks', t.id, { ...patch, updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
+    refs: [{ col: 'tasks', id: t.id, expected: { hasPhoto: !!patch.photo, ...('photos' in patch ? { photoUrls: galleryLinks(patch) } : {}) } }],
   };
-}, [PHOTO_NOTE]);
-
-const photosOfTask = (d: Record<string, unknown>): string[] => [...new Set([...(d.photo ? [String(d.photo)] : []), ...(Array.isArray(d.photos) ? (d.photos as unknown[]).map(String) : [])])].slice(0, 6);
+}, [PHOTO_NOTE, 'Clearing the main photo promotes the next one, if any.']);
 
 // addTaskPhoto(): one more photo (up to 6); the first photo also becomes the main one
 def('tasks.addPhoto', 'tasks:complete', 'עוד תמונה למשימה (עד 6; הראשונה נהיית הראשית)', { ifUpdatedAt: IF_UPDATED_AT as Param, taskId: req(), photo: str(300, PHOTO_HE, true) }, async (c) => {
   const t = await visibleTask(c, c.input.taskId);
   fresh(t, c.input.ifUpdatedAt);
   const photo = storedPhoto('photo', c.input.photo);
-  const cur = photosOfTask(t.data);
+  const cur = galleryPhotos(t.data);
   if (!cur.includes(photo) && cur.length >= 6) throw invalid('photo', 'a task holds up to 6 photos');
   const photos = [...new Set([...cur, photo])].slice(0, 6);
   return {
-    writes: [c.fs.patch('tasks', t.id, { photos, ...(t.data.photo ? {} : { photo }), updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
-    refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: [...new Set([String(t.data.photo || photo), ...photos])].slice(0, 6) } }],
+    writes: [c.fs.patch('tasks', t.id, { photos, ...(t.data.photo ? {} : { photo: photos[0] }), updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
+    refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: galleryLinks({ photo: t.data.photo || photos[0], photos }) } }],
   };
 }, [PHOTO_NOTE]);
 
@@ -93,11 +93,11 @@ def('tasks.setMainPhoto', 'tasks:complete', 'בחירת התמונה הראשי�
   const t = await visibleTask(c, c.input.taskId);
   fresh(t, c.input.ifUpdatedAt);
   const photo = storedPhoto('photo', c.input.photo);
-  const cur = photosOfTask(t.data);
+  const cur = galleryPhotos(t.data);
   if (!cur.includes(photo)) throw invalid('photo', 'that photo is not one of the task\'s photos (see photoUrls)');
   return {
     writes: [c.fs.patch('tasks', t.id, { photo, photos: cur, updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime)],
-    refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: [photo, ...cur.filter((p) => p !== photo)] } }],
+    refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: galleryLinks({ photo, photos: cur }) } }],
   };
 }, ['Only a photo already on the task can become the main one (409-free: 400 otherwise).']);
 
@@ -137,6 +137,40 @@ def('tasks.addShopping', 'shopping:write', 'פריט קנייה שנדרש למ�
 }, ['urgent=true notifies the whole team, as the app does: ask before using it.']);
 
 // ======================= shopping =======================
+
+// Mirror the shopping gallery without granting a new role or accepting inline bytes.
+for (const mode of ['setPhoto', 'addPhoto', 'setMainPhoto'] as const) {
+  const notes = mode === 'setPhoto' ? [PHOTO_NOTE, 'Clearing the main photo promotes the next one, if any.']
+    : ['Use a stored link. See photoUrls in shopping.list. No inline upload.'];
+  def(`shopping.${mode}`, 'shopping:write', {
+    setPhoto: 'החלפה או הסרה של התמונה הראשית בפריט קנייה',
+    addPhoto: 'הוספת תמונה לפריט קנייה (עד 6)',
+    setMainPhoto: 'בחירת התמונה הראשית בפריט קנייה',
+  }[mode], { ifUpdatedAt: IF_UPDATED_AT as Param, itemId: req(), photo: str(300, 'קישור לתמונה מאוחסנת', true) }, async (c) => {
+    if (!['owner', 'manager', 'staff'].includes(c.caller.actor.role)) throw forbidden('team membership required');
+    const item = await mustGet(c.fs, 'shopping', c.input.itemId, c.tx, 'shopping item');
+    fresh(item, c.input.ifUpdatedAt);
+    const photo = storedPhoto('photo', c.input.photo, mode === 'setPhoto');
+    const current = galleryPhotos(item.data);
+    let photos = current;
+    let main = photo;
+    if (mode === 'setPhoto') {
+      ({ photo: main, photos } = replaceGalleryMain(item.data, photo));
+    } else if (mode === 'addPhoto') {
+      if (!current.includes(photo) && current.length >= 6) throw invalid('photo', 'a shopping item holds up to 6 photos');
+      photos = [...new Set([...current, photo])];
+      main = photos[0];
+    } else if (!current.includes(photo)) {
+      throw invalid('photo', 'that photo is not one of the item photos (see photoUrls)');
+    }
+    const patch = { photo: main, photos };
+    return {
+      writes: [c.fs.patch('shopping', item.id, { ...patch, updatedAt: nextUpdatedAt(item.data.updatedAt) }, item.updateTime),
+        activity(c.fs, c.me, 'shopping', item.id, mode === 'setMainPhoto' ? 'mainPhoto' : 'photo', short(titleOf(item)))],
+      refs: [{ col: 'shopping', id: item.id, expected: { hasPhoto: !!main, photoUrls: galleryLinks(patch) } }],
+    };
+  }, notes);
+}
 
 // setItemMissing(): "אין" on this trip; the item stays on the list
 def('shopping.setMissing', 'shopping:write', 'סימון פריט "אין" (לא היה בחנות בקנייה הזו), או ביטול הסימון', {

@@ -1,5 +1,6 @@
 // The operations. Each one mirrors what the app's facade (src/app/store.ts) writes for the same action,
 // including the activity record, but does it atomically in one Firestore transaction.
+import { galleryLinks } from '../../shared/photo-gallery';
 import { ApiError, invalid } from './http';
 import { type Caller, requireScope, seesManagerTasks } from './auth';
 import { operation } from './catalog';
@@ -43,7 +44,7 @@ function publicTask(id: string, t: Record<string, unknown>, caller: Caller) {
     photoUrl: photoUrl(t.photo),
     donePhotoUrl: photoUrl(t.donePhoto),
     // every photo of the task, the main one first (up to 6); only stored links, never base64
-    photoUrls: [...new Set([...(t.photo ? [t.photo] : []), ...(Array.isArray(t.photos) ? t.photos : [])])].slice(0, 6).map(photoUrl).filter(Boolean),
+    photoUrls: galleryLinks(t),
     recurring: !!t.templateId,
     templateId: t.templateId ?? null,
     dateKey: t.dateKey ?? null,

@@ -6,7 +6,7 @@ import { sameHex, sha256hex } from './util';
 
 export type Scope =
   | 'tasks:read' | 'tasks:create' | 'tasks:assign' | 'tasks:complete' | 'tasks:edit' | 'tasks:delete' | 'templates:read' | 'templates:write'
-  | 'projects:read' | 'projects:write'
+  | 'projects:read' | 'projects:write' | 'projects:take'
   | 'people:read' | 'people:write' | 'people:block' | 'people:delete' | 'shopping:read' | 'shopping:write' | 'shopping:delete' | 'places:read' | 'places:write'
   | 'events:read' | 'events:write' | 'events:delete' | 'tickets:read' | 'tickets:write' | 'tabs:read' | 'tabs:write' | 'tabs:settle'
   | 'vendors:read' | 'vendors:write' | 'visits:read' | 'visits:write' | 'donations:read' | 'donations:write' | 'donations:delete'
@@ -30,9 +30,11 @@ const STAFF: Scope[] = [
   'events:read', 'tickets:read', 'tabs:read', 'tabs:write', 'vendors:read', 'activity:read', 'settings:read', 'overview:read',
   // the farm calendar and their own presence (firestore.rules calendar: read isStaff, presence own), broadcasts sent to them, their own notifications
   'calendar:read', 'presence:write', 'presence:remove', 'broadcasts:read', 'me:read', 'me:write',
+  // projects opened to volunteers (audience 'team'): take, release, finish and post updates on steps (firestore.rules projects/steps)
+  'projects:read', 'projects:take',
 ];
 const MANAGER: Scope[] = [
-  ...STAFF, 'tasks:assign', 'templates:write', 'projects:read', 'projects:write', 'people:read', 'people:write', 'people:block', 'people:delete', 'events:write', 'events:delete', 'tickets:write', 'tabs:settle',
+  ...STAFF, 'tasks:assign', 'templates:write', 'projects:write', 'people:read', 'people:write', 'people:block', 'people:delete', 'events:write', 'events:delete', 'tickets:write', 'tabs:settle',
   'vendors:write', 'visits:read', 'visits:write', 'donations:read', 'donations:write', 'donations:delete', 'notifications:read', 'notifications:write',
   'calendar:write', 'settings:write', 'system:read', 'presence:write:any', 'broadcasts:write', 'broadcasts:urgent', 'notify:team', 'notify:all',
 ];
