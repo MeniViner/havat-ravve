@@ -1,10 +1,11 @@
+import { galleryPhotos, taskPhotoBudget } from '../../../../shared/photo-gallery';
 // Tasks area (v2): pure helpers (tested in tests/v2-tasks.mjs), data hooks and actions for tasks, places, recurring templates,
 // the shared add form (tasks and shopping items) and the day summary. Everything goes through db.ts: the same code runs on the
 // demo sandbox and on Firestore, and every write is applied locally at once (offline first). Take / release / assign use
 // transact(); a ConflictError is shown by the screen as X1.
 import { useMemo } from 'react';
 import { useTeamCalendarRange } from './teamCalendar';
-import { useList, useDoc, write, newId, transact, ConflictError, isConflict } from '../../db';
+import { useList, useDoc, write, newId, push, transact, ConflictError, isConflict } from '../../db';
 import { deferDelete, isHidden, useHiddenVersion } from '../../defer';
 import { nowIso, nowMs, todayKey, dateKeyOf } from '../../clock';
 import { activityOp, logActivity, taskKind } from '../../activity';
@@ -512,6 +513,7 @@ export async function setDone(actor: Actor, t: Task, done: boolean) {
 export async function doneWithPhoto(actor: Actor, t: Task, photo: string, note: string) {
   const now = nowIso();
   const patch: Record<string, unknown> = { updatedAt: now, doneNote: note.trim() };
+  if (photo && !taskPhotoBudget({ ...t, donePhoto: photo })) throw new ConflictError('התמונה גדולה מדי לגלריה. צלמו מחדש או שמרו בלי תמונה');
   if (photo) patch.donePhoto = photo;
   if (!t.done) Object.assign(patch, { done: true, doneBy: actor, doneAt: now }, !t.assignee && !t.templateId ? { assignee: actor } : {});
   await write.update('tasks', t.id, patch);
@@ -521,14 +523,29 @@ export async function doneWithPhoto(actor: Actor, t: Task, photo: string, note: 
 /** After done (old T3): add or replace the done photo, add or edit the done note. The done stamp itself stays. */
 export async function setDoneDetails(actor: Actor, t: Task, data: { donePhoto?: string; doneNote?: string }) {
   const patch: Record<string, unknown> = { updatedAt: nowIso() };
+  if (data.donePhoto !== undefined && !taskPhotoBudget({ ...t, donePhoto: data.donePhoto })) throw new ConflictError('התמונה גדולה מדי לגלריה. צלמו מחדש');
   if (data.donePhoto !== undefined) patch.donePhoto = data.donePhoto;
   if (data.doneNote !== undefined) patch.doneNote = data.doneNote.trim().slice(0, 2000);
   await write.update('tasks', t.id, patch);
   logActivity(actor, taskKind(t), t.id, data.donePhoto !== undefined ? 'photo' : 'note', `${short(t.title)}${patch.doneNote ? ': ' + patch.doneNote : ''}`);
 }
-export async function setTaskPhoto(actor: Actor, t: Task, photo: string) {
-  await write.update('tasks', t.id, { photo, updatedAt: nowIso() });
+/** All of a task's photos, main first: `photo` stays the main one; `photos` holds the full set (older tasks carry only `photo`). */
+export const taskPhotosOf = galleryPhotos;
+/** Array union retains offline captures and concurrent additions. */
+export async function addTaskPhoto(actor: Actor, t: Task, photo: string) {
+  const photos = taskPhotosOf(t);
+  if (photos.includes(photo)) return;
+  if (photos.length >= 6) throw new ConflictError('אפשר לשמור עד 6 תמונות במשימה');
+  if (!taskPhotoBudget({ ...t, photos: [...(t.photos || []), photo] })) throw new ConflictError('אין מקום לתמונה נוספת במשימה. נסו להשתמש בתמונה קטנה יותר');
+  await write.update('tasks', t.id, { photos: push(photo), updatedAt: nowIso() });
   logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
+}
+export async function setMainTaskPhoto(_actor: Actor, t: Task, photo: string) {
+  if (!taskPhotosOf(t).includes(photo)) throw new ConflictError('התמונה כבר לא קיימת במשימה');
+  const previous = t.photo;
+  const preserve = previous && !t.photos?.includes(previous);
+  if (!taskPhotoBudget({ ...t, photo, photos: [...(t.photos || []), ...(preserve ? [previous] : [])] })) throw new ConflictError('אין מספיק מקום לתמונה הראשית');
+  await write.update('tasks', t.id, { photo, ...(preserve ? { photos: push(previous) } : {}), updatedAt: nowIso() });
 }
 /** X1 for a take that came second: "לא נשמר. נועה לקחה את המשימה לפני רגע". `by` lets the screen re-word it with the profile. */
 export const takenText = (by: Actor, profileOf?: ProfileOf) => `לא נשמר. ${firstName(by.name)} ${gwA(by, 'לקח', 'לקחה', profileOf)} את המשימה לפני רגע`;

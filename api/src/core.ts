@@ -1,4 +1,5 @@
 // Shared machinery for every write: idempotency, the activity record, member lookup and the read-back.
+import { galleryLinks, galleryPhotos } from '../../shared/photo-gallery';
 import { ApiError, invalid } from './http';
 import type { Caller } from './auth';
 import { type Doc, Firestore, type Write, backoff, enc, isContention, isUncertain, toApiError } from './firestore';
@@ -118,8 +119,10 @@ export function project(col: string, id: string, d: Record<string, unknown>): Re
   for (const [k, v] of Object.entries(d)) {
     if (k === 'secret') continue;
     if (k === 'photo' || k === 'donePhoto' || k === 'image' || k === 'dataUrl') { out['has' + k[0].toUpperCase() + k.slice(1)] = !!v; continue; }
+    if (k === 'photos') continue; // below: stored links only, main one first
     out[k] = v;
   }
+  if (Array.isArray(d.photos)) { out.photoUrls = galleryLinks(d); out.hasPhoto = galleryPhotos(d).length > 0; }
   if (col === 'tickets') out.hasQr = true;
   return out;
 }

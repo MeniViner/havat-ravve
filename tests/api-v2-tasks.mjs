@@ -154,7 +154,7 @@ try {
   {
     const c = await api('GET', '/v1/catalog');
     const names = c.json.data.operations.map((o) => o.name);
-    const want = ['tasks.take', 'tasks.release', 'tasks.setPhoto', 'tasks.setDonePhoto', 'tasks.addShopping', 'shopping.setMissing', 'shopping.startTrip', 'shopping.closeTrip', 'shopping.deleteTrip', 'shopping.reopenTrip',
+    const want = ['tasks.take', 'tasks.release', 'tasks.setPhoto', 'tasks.addPhoto', 'tasks.setMainPhoto', 'tasks.setDonePhoto', 'tasks.addShopping', 'shopping.setMissing', 'shopping.startTrip', 'shopping.closeTrip', 'shopping.deleteTrip', 'shopping.reopenTrip',
       'shoppingTrips.list', 'shoppingTrips.get', 'projects.list', 'projects.get', 'projects.create', 'projects.update', 'projects.delete', 'projects.takeStep', 'projects.releaseStep', 'projects.completeStep',
       'projects.reopenStep', 'projects.postUpdate', 'projects.splitStep', 'projects.updateStep', 'projects.addStep'];
     check(want.every((n) => names.includes(n)), 'every new operation is in the catalog', want.filter((n) => !names.includes(n)));
@@ -378,6 +378,60 @@ try {
     const t = await docOf('tasks/' + id);
     check(sd.status === 200 && t.donePhoto === dp && t.doneNote === 'הנה' && (await acts(id)).at(-1).text === 'עם צילום: הנה', 'done photo + note, activity photo with the note (setDoneDetails)', t);
     check(sameKeys(t, TASK_KEYS), 'no extra fields');
+  }
+
+  // the per-key limit is 240 requests a minute and this file sends about that many: start a fresh window
+  await new Promise((res) => setTimeout(res, 61_000));
+  section('photos: tasks.addPhoto / tasks.setMainPhoto (up to 6)');
+  {
+    const id = await create(OWNER, { title: 'כמה תמונות' });
+    const p1 = PHOTO(), p2 = PHOTO();
+    ok(await w(NOA, 'tasks.addPhoto', { taskId: id, photo: p1 }), 'first photo');
+    let t = await docOf('tasks/' + id);
+    check(t.photo === p1 && t.photos.length === 1, 'the first photo is also the main one', t);
+    ok(await w(NOA, 'tasks.addPhoto', { taskId: id, photo: p2 }), 'second photo');
+    t = await docOf('tasks/' + id);
+    check(t.photo === p1 && t.photos.length === 2, 'the main one stays', t);
+    const g = (await r(NOA, '/v1/tasks/' + id)).json.data.task;
+    check(JSON.stringify(g.photoUrls) === JSON.stringify([p1, p2]), 'reads list photoUrls, main first', g.photoUrls);
+    ok(await w(NOA, 'tasks.setMainPhoto', { taskId: id, photo: p2 }), 'set the second as main');
+    check((await docOf('tasks/' + id)).photo === p2 && JSON.stringify((await r(NOA, '/v1/tasks/' + id)).json.data.task.photoUrls) === JSON.stringify([p2, p1]), 'main first after the change');
+    check((await w(NOA, 'tasks.setMainPhoto', { taskId: id, photo: PHOTO() })).status === 400, 'a photo that is not on the task cannot be main');
+    check((await w(NOA, 'tasks.addPhoto', { taskId: id, photo: 'data:image/webp;base64,AAAA' })).status === 400, 'base64 refused');
+    for (let i = 0; i < 4; i++) ok(await w(NOA, 'tasks.addPhoto', { taskId: id, photo: PHOTO() }), 'photo ' + (i + 3));
+    check((await w(NOA, 'tasks.addPhoto', { taskId: id, photo: PHOTO() })).status === 400, 'a seventh photo is refused');
+    check((await docOf('tasks/' + id)).photos.length === 6, 'six kept');
+  }
+
+  section('gallery replacement, inline read-back and shopping API parity');
+  {
+    const inline = 'data:image/webp;base64,AAAA';
+    const id = await create(OWNER, { title: 'תיקוף גלריה' });
+    await seed('tasks/' + id, baseTask({ title: 'תיקוף גלריה', photo: inline }));
+    const p1 = PHOTO(), p2 = PHOTO();
+    for (const photo of [p1, p2]) {
+      const result = await w(NOA, 'tasks.addPhoto', { taskId: id, photo });
+      check(result.status === 200 && result.json.data.verified, 'inline photo does not cause false unverified', result.json);
+    }
+    const main = await w(NOA, 'tasks.setMainPhoto', { taskId: id, photo: p2 });
+    check(main.status === 200 && main.json.data.verified, 'choosing main verifies with inline photo alongside', main.json);
+    const clear = await w(NOA, 'tasks.setPhoto', { taskId: id, photo: '' });
+    check(clear.status === 200 && clear.json.data.verified, 'clearing main verifies the promoted photo', clear.json);
+    check(JSON.stringify((await docOf('tasks/' + id)).photos) === JSON.stringify([inline, p1]), 'clearing removes only the old main');
+    const p3 = PHOTO();
+    const replace = await w(NOA, 'tasks.setPhoto', { taskId: id, photo: p3 });
+    check(replace.status === 200 && replace.json.data.verified && JSON.stringify((await docOf('tasks/' + id)).photos) === JSON.stringify([p3, p1]), 'replacement preserves the other photo', replace.json);
+
+    const itemId = 'synthetic-photo-gallery';
+    await seed('shopping/' + itemId, { title: 'בדיקת תמונה', photo: inline, category: 'super' });
+    const shopping = (op, photo) => w(NOA, 'shopping.' + op, { itemId, photo });
+    const added = await shopping('addPhoto', p1);
+    check(added.status === 200 && added.json.data.verified, 'shopping add verifies with a legacy inline photo', added.json);
+    const selected = await shopping('setMainPhoto', p1);
+    check(selected.status === 200 && selected.json.data.verified, 'shopping setMainPhoto verifies', selected.json);
+    check((await shopping('setMainPhoto', p2)).status === 400, 'cannot select an absent shopping photo');
+    const removed = await shopping('setPhoto', '');
+    check(removed.status === 200 && removed.json.data.verified && (await docOf('shopping/' + itemId)).photo === inline, 'shopping clear promotes remaining inline photo', removed.json);
   }
 
   section('tasks.addShopping / shopping.add');

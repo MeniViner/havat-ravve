@@ -170,7 +170,7 @@ function MoveSheet({ t, title, onClose, onPick }: { t: Task; title: string; onCl
 
 /** A hidden file input: pick(capture?) opens the camera or the gallery and resolves with the stored photo's link
  *  (R2 through the Worker), or with the compressed data URL when it could not be stored (demo, offline). */
-export function usePhotoPicker(onPhoto: (url: string) => void, kind: FileKind = 'task') {
+export function usePhotoPicker(onPhoto: (url: string) => void, kind: FileKind = 'task', maxChars = 380_000) {
   const ref = useRef<HTMLInputElement>(null);
   const fail = useFail(); const [busy, setBusy] = useState(false);
   const input = (
@@ -178,7 +178,7 @@ export function usePhotoPicker(onPhoto: (url: string) => void, kind: FileKind = 
       const f = e.target.files?.[0]; e.target.value = '';
       if (!f) return;
       setBusy(true);
-      try { onPhoto(await storePhoto(await compressPhoto(f), kind)); } catch (err) { fail(err); } finally { setBusy(false); }
+      try { onPhoto(await storePhoto(await compressPhoto(f, 1280, maxChars), kind)); } catch (err) { fail(err); } finally { setBusy(false); }
     }} />
   );
   const pick = (camera: boolean) => {
