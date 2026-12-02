@@ -72,6 +72,35 @@ def('tasks.setPhoto', 'tasks:complete', 'תמונה למשימה (מה צריך 
   };
 }, [PHOTO_NOTE]);
 
+const photosOfTask = (d: Record<string, unknown>): string[] => [...new Set([...(d.photo ? [String(d.photo)] : []), ...(Array.isArray(d.photos) ? (d.photos as unknown[]).map(String) : [])])].slice(0, 6);
+
+// addTaskPhoto(): one more photo (up to 6); the first photo also becomes the main one
+def('tasks.addPhoto', 'tasks:complete', 'עוד תמונה למשימה (עד 6; הראשונה נהיית הראשית)', { ifUpdatedAt: IF_UPDATED_AT as Param, taskId: req(), photo: str(300, PHOTO_HE, true) }, async (c) => {
+  const t = await visibleTask(c, c.input.taskId);
+  fresh(t, c.input.ifUpdatedAt);
+  const photo = storedPhoto('photo', c.input.photo);
+  const cur = photosOfTask(t.data);
+  if (!cur.includes(photo) && cur.length >= 6) throw invalid('photo', 'a task holds up to 6 photos');
+  const photos = [...new Set([...cur, photo])].slice(0, 6);
+  return {
+    writes: [c.fs.patch('tasks', t.id, { photos, ...(t.data.photo ? {} : { photo }), updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
+    refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: [...new Set([String(t.data.photo || photo), ...photos])].slice(0, 6) } }],
+  };
+}, [PHOTO_NOTE]);
+
+// setMainTaskPhoto(): which of the task's photos is the main one
+def('tasks.setMainPhoto', 'tasks:complete', 'בחירת התמונה הראשית של המשימה מבין תמונותיה', { ifUpdatedAt: IF_UPDATED_AT as Param, taskId: req(), photo: str(300, 'קישור לאחת מתמונות המשימה (מתוך photoUrls)', true) }, async (c) => {
+  const t = await visibleTask(c, c.input.taskId);
+  fresh(t, c.input.ifUpdatedAt);
+  const photo = storedPhoto('photo', c.input.photo);
+  const cur = photosOfTask(t.data);
+  if (!cur.includes(photo)) throw invalid('photo', 'that photo is not one of the task\'s photos (see photoUrls)');
+  return {
+    writes: [c.fs.patch('tasks', t.id, { photo, photos: cur, updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime)],
+    refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: [photo, ...cur.filter((p) => p !== photo)] } }],
+  };
+}, ['Only a photo already on the task can become the main one (409-free: 400 otherwise).']);
+
 // setDoneDetails() with a done photo (and optionally the done note)
 def('tasks.setDonePhoto', 'tasks:complete', 'תמונת ביצוע למשימה (אחרי שבוצעה), ואופציונלי הערת ביצוע', { ifUpdatedAt: IF_UPDATED_AT as Param, taskId: req(), donePhoto: str(300, PHOTO_HE, true), note: str(2000, 'הערת ביצוע') }, async (c) => {
   const t = await visibleTask(c, c.input.taskId);

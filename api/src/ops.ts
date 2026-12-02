@@ -42,6 +42,8 @@ function publicTask(id: string, t: Record<string, unknown>, caller: Caller) {
     // the R2 link of a photo (never a base64 data: URL)
     photoUrl: photoUrl(t.photo),
     donePhotoUrl: photoUrl(t.donePhoto),
+    // every photo of the task, the main one first (up to 6); only stored links, never base64
+    photoUrls: [...new Set([...(t.photo ? [t.photo] : []), ...(Array.isArray(t.photos) ? t.photos : [])])].slice(0, 6).map(photoUrl).filter(Boolean),
     recurring: !!t.templateId,
     templateId: t.templateId ?? null,
     dateKey: t.dateKey ?? null,

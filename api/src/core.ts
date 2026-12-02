@@ -118,7 +118,12 @@ export function project(col: string, id: string, d: Record<string, unknown>): Re
   for (const [k, v] of Object.entries(d)) {
     if (k === 'secret') continue;
     if (k === 'photo' || k === 'donePhoto' || k === 'image' || k === 'dataUrl') { out['has' + k[0].toUpperCase() + k.slice(1)] = !!v; continue; }
+    if (k === 'photos' && Array.isArray(v)) continue; // below: stored links only, main one first
     out[k] = v;
+  }
+  if (Array.isArray(d.photos)) {
+    const links = [...new Set([...(typeof d.photo === 'string' && d.photo ? [d.photo] : []), ...(d.photos as unknown[]).filter((x): x is string => typeof x === 'string')])];
+    out.photoUrls = links.filter((x) => x.startsWith('https://')).slice(0, 6);
   }
   if (col === 'tickets') out.hasQr = true;
   return out;
