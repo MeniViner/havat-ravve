@@ -1,3 +1,4 @@
+import { galleryPhotos } from '../../../../../shared/photo-gallery';
 // Q3 / Q24 (add a task, recurring included) and S5 (add a shopping item) in one form, plus edit mode for both
 // (/tasks/:id/edit, /shopping/:id/edit) and for a recurring task (/manage/recurring/new and /manage/recurring/:id open this
 // same form through RecurringForm). The capture bars open it with ?text=, ?photo=1 or ?camera=1 (a camera shot), ?mic=1 and,
@@ -73,7 +74,7 @@ export function AddForm({ ctx, task, item, template, recurringStart, below }: Fo
   const initialText = template?.title ?? task?.title ?? item?.title ?? param('text');
   const [text, setText] = useState(initialText);
   const [kind, setKind] = useState<Kind>(item ? 'shopping' : task || fromRecurring ? 'task' : param('kind') === 'shopping' ? 'shopping' : initialText ? guessKind(initialText) : 'task');
-  const [photo, setPhoto] = useState(() => task?.photo ?? (item ? photosOf(item)[0] || '' : undefined) ?? (param('photo') || param('camera') ? takeStashedPhoto() : ''));
+  const [photo, setPhoto] = useState(() => (task ? galleryPhotos(task)[0] || '' : undefined) ?? (item ? photosOf(item)[0] || '' : undefined) ?? (param('photo') || param('camera') ? takeStashedPhoto() : ''));
   const [note, setNote] = useState(template?.note ?? task?.note ?? item?.note ?? '');
   const [urgent, setUrgent] = useState<boolean | null>(task ? task.urgent : item ? item.urgent : null);
   const [busy, setBusy] = useState(false);

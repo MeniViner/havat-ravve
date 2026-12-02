@@ -1,10 +1,11 @@
+import { taskCompletionPhotoLimit } from '../../../../../shared/photo-gallery';
 // T3 (task), C3 (task with links), C4 (who the task is on) and C6 (done with a photo).
 import { useState, type ReactNode } from 'react';
 import type { ScreenProps } from '../../ctx';
 import { AppScreen, go, mapsUrl, useExternal, useRemove, useToast } from '../../core';
 import {
   TopBar, PageTitle, FormHeader, Button, DetailList, DetailRow, Card, SectionHeader, SectionTitle, Stack, History, BottomBar,
-  Avatar, IconTile, Icon, SearchField, RadioList, RadioRow, ListCard, Field, EmptyState, Tag, Inline, TextAreaField, MoreMenu,
+  Avatar, IconTile, Icon, SearchField, RadioList, RadioRow, ListCard, Field, EmptyState, Tag, Inline, TextAreaField, MoreMenu, Sheet,
 } from '../../kit';
 import { back, href as appHref } from '../../../router';
 import { useClockVersion, now } from '../../../clock';
@@ -15,7 +16,7 @@ import { isFemale } from '../../gender';
 import type { Actor, Task } from '../../../types';
 import {
   useTaskV2, useShoppingDoc, useTasksAt, useRootTasks, usePresenceToday, timeline, dueLong, requesterOf, releaseTask, assignTask,
-  setTaskPhoto, doneWithPhoto, presenceOf, loadText, isForToday, setDone, setDoneDetails, isRoutine, routineTime, canEditTask,
+  addTaskPhoto, setMainTaskPhoto, taskPhotosOf, doneWithPhoto, presenceOf, loadText, isForToday, setDone, setDoneDetails, isRoutine, routineTime, canEditTask,
   canAssignTo, canMoveOthers, canDeleteTask, deleteTaskV2, gwA,
 } from '../../data/tasks';
 import { to, useFail, useTaskActions, usePhotoPicker } from './shared';
@@ -54,9 +55,10 @@ export function TaskScreen({ ctx, params }: ScreenProps) {
   const shop = useShoppingDoc(t?.shoppingId || '');
   const here = useTasksAt(t?.location?.placeId || '', ctx.manager);
   const a = useTaskActions(); const fail = useFail(); const toast = useToast(); const external = useExternal();
-  const photo = usePhotoPicker((p) => { if (t) setTaskPhoto(ctx.actor, t, p).then(() => toast.show({ text: 'התמונה נוספה למשימה' })).catch(fail); });
+  const photo = usePhotoPicker((p) => { if (t) addTaskPhoto(ctx.actor, t, p).then(() => toast.show({ text: 'התמונה נוספה למשימה' })).catch(fail); }, 'task', 80_000);
+  const [viewing, setViewing] = useState<string | null>(null);
   // after done (old T3): add or replace the photo of what was done, add or edit the note
-  const donePhoto = usePhotoPicker((p) => { if (t) setDoneDetails(ctx.actor, t, { donePhoto: p }).then(() => toast.show({ text: 'התמונה נשמרה' })).catch(fail); });
+  const donePhoto = usePhotoPicker((p) => { if (t) setDoneDetails(ctx.actor, t, { donePhoto: p }).then(() => toast.show({ text: 'התמונה נשמרה' })).catch(fail); }, 'task', taskCompletionPhotoLimit(t ?? {}));
   const [note, setNote] = useState<string | null>(null);
   const remove = useRemove();
   if (!t) return r.loading ? <Loading /> : <Missing backTo="/tasks" label="משימות" />;
@@ -65,6 +67,7 @@ export function TaskScreen({ ctx, params }: ScreenProps) {
   const linked = !!(t.eventId || t.shoppingId);
   const mine = t.assignee?.uid === uid;
   const req = requesterOf(t);
+  const photos = taskPhotosOf(t);
   const lines = timeline(t, acts.items, dayTime, (u) => ctx.team.find((p) => p.uid === u));
   // the small-additions table: a note or photo added after done is a line in the timeline
   const history: ReactNode[] = [
@@ -145,7 +148,23 @@ export function TaskScreen({ ctx, params }: ScreenProps) {
           </Inline>
         </Stack>
       ))}
-      {t.photo && <img className="tasks-photo-thumb" src={t.photo} alt={`תמונה למשימה: ${t.title}`} />}
+      {photos.length > 0 && (
+        <div className="shopping-gallery">
+          <button type="button" className="shopping-gallery__main" onClick={() => setViewing(photos[0])}>
+            <img className="tasks-photo-thumb" src={photos[0]} alt={`תמונה למשימה: ${t.title}`} />
+          </button>
+          {photos.length > 1 && (
+            <div className="shopping-strip" role="group" aria-label="כל התמונות של המשימה">
+              {photos.map((p) => (
+                <button key={p} type="button" className={`shopping-thumbnail${p === photos[0] ? ' shopping-thumbnail--main' : ''}`} aria-label={p === photos[0] ? 'התמונה הראשית' : 'תמונה נוספת'} onClick={() => setViewing(p)}>
+                  <img loading="lazy" alt="" src={p} />
+                  {p === photos[0] && <span className="shopping-thumbnail__tag">ראשית</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {linked && (
         <Card as="section">
@@ -158,7 +177,13 @@ export function TaskScreen({ ctx, params }: ScreenProps) {
         </Card>
       )}
       {linked && !t.done && <Button variant="dashed" size="tall" icon="plus" iconSize={18} {...to(`/new?kind=shopping&task=${t.id}`)}>צריך לקנות משהו בשביל זה</Button>}
-      {!linked && !t.photo && !t.done && <Button variant="dashed" size="tall" icon="camera" iconSize={20} disabled={photo.busy} onClick={() => photo.pick(true)}>הוספת תמונה למשימה</Button>}
+      {!linked && photos.length < 6 && !t.done && <Button variant="dashed" size="tall" icon="camera" iconSize={20} disabled={photo.busy} onClick={() => photo.pick(true)}>{photos.length ? 'עוד תמונה' : 'הוספת תמונה למשימה'}</Button>}
+      <Sheet open={!!viewing} onClose={() => setViewing(null)} title={t.title || 'תמונה'}>
+        {viewing && <img className="tasks-photo-full" src={viewing} alt={t.title} />}
+        {viewing && viewing !== photos[0] && (
+          <Button size="tall" grow onClick={() => { setMainTaskPhoto(ctx.actor, t, viewing).then(() => setViewing(null)).catch(fail); }}>הגדר כתמונה ראשית</Button>
+        )}
+      </Sheet>
       {history.length > 0 && (
         <Stack gap={4} as="section">
           <SectionTitle>מה קרה עד עכשיו</SectionTitle>
@@ -248,8 +273,8 @@ export function DonePhotoScreen({ ctx, params }: ScreenProps) {
   const r = useTaskV2(params.id, ctx);
   const fail = useFail(); const toast = useToast();
   const [shot, setShot] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
-  const photo = usePhotoPicker(setShot);
   const t = r.item as Task | null;
+  const photo = usePhotoPicker(setShot, 'task', taskCompletionPhotoLimit(t ?? {}));
   if (!t) return r.loading ? <Loading /> : <Missing backTo="/tasks" label="משימות" />;
   const save = async () => {
     setBusy(true);

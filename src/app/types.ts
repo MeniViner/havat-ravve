@@ -62,6 +62,8 @@ export type Task = {
   title: string;
   note: string;
   photo: string;
+  /** Every photo of the task (up to 6); `photo` stays the main one. Missing on older tasks. */
+  photos?: string[];
   location: TaskLocation | null;
   dueDate: string;
   managersOnly: boolean;

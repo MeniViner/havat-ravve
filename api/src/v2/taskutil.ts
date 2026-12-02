@@ -1,3 +1,4 @@
+import { galleryLinks, galleryPhotos } from '../../../shared/photo-gallery';
 // Shared helpers of the tasks, shopping and projects actions (v2): the app's Hebrew wording (src/app/v2/gender.ts,
 // format.ts, data/shopping.ts), the team to notify, the R2 photo link the Rules accept, and the shopping item document
 // addShopItem() writes. Pure, except teamUids() which reads the team.
@@ -88,7 +89,7 @@ export function publicItem(id: string, d: Record<string, unknown>) {
     id, title: d.title, qty: d.qty || '', note: d.note || '', link: d.link || '', category: d.category, urgent: !!d.urgent, urgentDueAt: d.urgentDueAt ?? null,
     bought: !!d.bought, boughtBy: d.boughtBy ?? null, boughtAt: d.boughtAt ?? null, expireAt: d.expireAt ?? null,
     createdBy: d.createdBy ?? null, createdAt: d.createdAt, updatedAt: d.updatedAt,
-    hasPhoto: !!d.photo, photoUrl: photoUrl(d.photo), taskId: d.taskId || null,
+    hasPhoto: galleryPhotos(d).length > 0, photoUrl: photoUrl(galleryPhotos(d)[0]), photoUrls: galleryLinks(d), taskId: d.taskId || null,
     notAvailable: !!d.notAvailable, notAvailableAt: d.notAvailableAt ?? null, tripId: d.tripId || null, foundWhere: d.foundWhere || '',
   };
 }
