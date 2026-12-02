@@ -552,7 +552,32 @@ try {
   section('projects');
   let projectId;
   {
-    check((await r(RONIT, '/v1/projects')).status === 403 && (await w(RONIT, 'projects.create', { title: 'x' })).status === 403, 'staff: no projects at all');
+    check((await w(RONIT, 'projects.create', { title: 'x' })).status === 403 && (await w(RONIT, 'projects.update', { projectId: 'nope', title: 'x' })).status === 403, 'staff: cannot create or edit projects');
+    // audience: managers-only by default; a volunteer sees and works only in a project opened to them
+    {
+      const hidden = await w(MGR, 'projects.create', { title: 'פנימי', steps: JSON.stringify([{ title: 'א' }]) });
+      const open = await w(MGR, 'projects.create', { title: 'פתוח', audience: 'team', steps: JSON.stringify([{ title: 'ב' }, { title: 'ג' }]) });
+      check(hidden.status === 201 && open.status === 201, 'create with and without audience', hidden.json);
+      const hd = await docOf('projects/' + hidden.json.data.projectId), od = await docOf('projects/' + open.json.data.projectId);
+      check(!('audience' in hd) && od.audience === 'team', 'audience is written only for team (default managers-only)', { hd, od });
+      check((await w(MGR, 'projects.create', { title: 'x', audience: 'everyone' })).status === 400, 'bad audience -> 400');
+      const list = (await r(RONIT, '/v1/projects')).json.data.items;
+      check(list.length >= 1 && list.every((x) => x.audience === 'team') && list.some((x) => x.id === open.json.data.projectId) && !list.some((x) => x.id === hidden.json.data.projectId), 'volunteer lists only team projects', list.map((x) => x.id));
+      check((await r(RONIT, '/v1/projects/' + hidden.json.data.projectId)).status === 404 && (await r(RONIT, '/v1/projects/' + open.json.data.projectId)).status === 200, 'volunteer gets a team project, 404 for a managers-only one');
+      const hs = (await docOf(`projects/${hidden.json.data.projectId}`)) && hidden.json.data.stepIds[0];
+      check((await w(RONIT, 'projects.takeStep', { projectId: hidden.json.data.projectId, stepId: hs })).status === 404, 'volunteer cannot take a step in a managers-only project');
+      const st = open.json.data.stepIds[0], st2 = open.json.data.stepIds[1], pid2 = open.json.data.projectId;
+      ok(await w(RONIT, 'projects.takeStep', { projectId: pid2, stepId: st }), 'volunteer takes a step in a team project');
+      check((await docOf(`projects/${pid2}/steps/${st}`)).assignee.uid === 'syn-ronit', 'step is on the volunteer');
+      check((await w(RONIT, 'projects.completeStep', { projectId: pid2, stepId: st2 })).status === 409, 'volunteer finishes only a step that is on them');
+      ok(await w(RONIT, 'projects.postUpdate', { projectId: pid2, stepId: st, text: 'התחלתי' }), 'volunteer posts an update');
+      ok(await w(RONIT, 'projects.completeStep', { projectId: pid2, stepId: st }), 'volunteer finishes their step');
+      ok(await w(RONIT, 'projects.reopenStep', { projectId: pid2, stepId: st }), 'volunteer reopens a step they finished');
+      ok(await w(RONIT, 'projects.releaseStep', { projectId: pid2, stepId: st }), 'volunteer releases their step');
+      check((await w(RONIT, 'projects.addStep', { projectId: pid2, title: 'x' })).status === 403 && (await w(RONIT, 'projects.splitStep', { projectId: pid2, stepId: st, titles: ['x'] })).status === 403, 'volunteer cannot add or split steps');
+      ok(await w(MGR, 'projects.update', { projectId: pid2, audience: 'managers' }), 'a manager closes the project to volunteers');
+      check((await r(RONIT, '/v1/projects/' + pid2)).status === 404, 'closed again: volunteer gets 404');
+    }
     const steps = JSON.stringify([{ title: 'לסגור ספקים', assignee: 'syn-mgr' }, { title: 'לתאם משטרה' }, { title: '  ' }, { title: 'לפרסם', assignee: null }]);
     const key = randomUUID();
     const c = await w(OWNER, 'projects.create', { title: 'הכנות לפסטיבל', deadline: '2026-12-24', steps }, key);

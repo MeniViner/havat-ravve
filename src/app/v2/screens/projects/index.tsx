@@ -39,7 +39,7 @@ function useFail() {
   };
 }
 /** Shown to managers on each project, so a managers-only one is told apart from one volunteers can see. */
-const AudienceTag = ({ project }: { project: Pick<ProjectDoc, 'audience'> }) => (isTeamProject(project) ? <Tag tone="outline">פתוח למתנדבים</Tag> : <Tag tone="warm">מנהלים בלבד</Tag>);
+const AudienceTag = ({ project }: { project: Pick<ProjectDoc, 'audience'> }) => (isTeamProject(project) ? null : <Tag tone="warm">מנהלים בלבד</Tag>);
 
 // ---------- project card (P1 block, P2 list) ----------
 function ProjectCard({ project, variant, manager }: { project: ProjectDoc; variant: 'block' | 'list'; manager: boolean }) {
@@ -50,10 +50,10 @@ function ProjectCard({ project, variant, manager }: { project: ProjectDoc; varia
   const when = done ? (project.doneAt ? `הושלם ${ddmm(project.doneAt)}` : 'הושלם') : deadlineLabel(project);
   const red = !done && variant === 'list' && deadlineUrgent(project);
   return (
-    <Card layout="col" className="projects-card" {...to(projectLink(project.id))}>
+    <Card layout="col" className={`projects-card${manager && !isTeamProject(project) ? ' projects-card--tagged' : ''}`} {...to(projectLink(project.id))}>
+      {manager && !isTeamProject(project) && <span className="projects-card__corner"><AudienceTag project={project} /></span>}
       <div className="projects-card__head">
         <b className="projects-card__title">{project.title}</b>
-        {manager && <AudienceTag project={project} />}
         <span className="projects-card__count">{countLabel(p)}</span>
       </div>
       {p.total > 0 && <ProgressSegments tone="warm" total={p.total} done={p.done} label={`${p.done} מתוך ${p.total} צעדים הושלמו`} />}

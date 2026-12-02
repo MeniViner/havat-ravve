@@ -7,7 +7,7 @@ export type Level = 'none' | 'read' | 'write';
 export type Area = { id: string; he: string; read: Scope[]; write: Scope[] };
 
 export const AREAS: Area[] = [
-  { id: 'tasks', he: 'משימות', read: ['tasks:read', 'templates:read', 'projects:read'], write: ['tasks:create', 'tasks:assign', 'tasks:complete', 'tasks:edit', 'tasks:delete', 'templates:write', 'projects:write'] },
+  { id: 'tasks', he: 'משימות', read: ['tasks:read', 'templates:read', 'projects:read'], write: ['tasks:create', 'tasks:assign', 'tasks:complete', 'tasks:edit', 'tasks:delete', 'templates:write', 'projects:write', 'projects:take'] },
   { id: 'shopping', he: 'קניות', read: ['shopping:read'], write: ['shopping:write', 'shopping:delete'] },
   { id: 'people', he: 'אנשים', read: ['people:read'], write: ['people:write', 'people:block', 'people:delete'] },
   { id: 'places', he: 'מקומות', read: ['places:read'], write: ['places:write'] },
@@ -56,7 +56,7 @@ const SCOPE_TEXT: Record<Scope, string> = {
   'tasks:read': 'קריאת משימות', 'tasks:create': 'יצירת משימות', 'tasks:assign': 'הקצאת משימות לאחרים',
   'tasks:complete': 'לקיחה, שחרור, סיום ופתיחה מחדש', 'tasks:edit': 'עריכת משימות מותרות', 'tasks:delete': 'מחיקת משימות מותרות',
   'templates:read': 'קריאת משימות חוזרות', 'templates:write': 'ניהול משימות חוזרות',
-  'projects:read': 'קריאת פרויקטים וצעדים', 'projects:write': 'ניהול פרויקטים וצעדים',
+  'projects:read': 'קריאת פרויקטים וצעדים', 'projects:write': 'ניהול פרויקטים וצעדים', 'projects:take': 'לקחת צעדים בפרויקט שפתוח למתנדבים',
   'people:read': 'חיפוש וקריאת פרטי אנשים', 'people:write': 'ניהול אנשים, תפקידים והזמנות',
   'people:block': 'חסימה ושחרור של אדם', 'people:delete': 'מחיקת אדם', 'shopping:read': 'קריאת רשימות הקניות',
   'shopping:write': 'ניהול קניות וסבבי קנייה', 'shopping:delete': 'מחיקת פריטי קניות וסבבים', 'places:read': 'קריאת מקומות', 'places:write': 'שמירה ועריכת מקומות',
@@ -90,7 +90,7 @@ export const isReadOnly = (scopes: string[] | null) => !!scopes && AREAS.every((
 // Finer areas than the phone's, each scope in exactly one of them. `main` are the ones in front; the rest open on demand.
 export type DeskArea = Area & { existingOnly?: Scope[]; main?: boolean; short?: string; /** What the write level is called here, when it is not "קריאה ושינוי". */ writeHe?: string };
 export const DESK_AREAS: DeskArea[] = [
-  { id: 'tasks', he: 'משימות', main: true, read: ['tasks:read', 'templates:read', 'projects:read'], write: ['tasks:create', 'tasks:assign', 'tasks:complete', 'tasks:edit', 'templates:write', 'projects:write'], existingOnly: ['tasks:delete'] },
+  { id: 'tasks', he: 'משימות', main: true, read: ['tasks:read', 'templates:read', 'projects:read'], write: ['tasks:create', 'tasks:assign', 'tasks:complete', 'tasks:edit', 'templates:write', 'projects:write', 'projects:take'], existingOnly: ['tasks:delete'] },
   { id: 'shopping', he: 'קניות', main: true, read: ['shopping:read'], write: ['shopping:write'], existingOnly: ['shopping:delete'] },
   { id: 'messages', he: 'הודעות לצוות', short: 'הודעות', main: true, writeHe: 'שליחה', read: ['broadcasts:read'], write: ['broadcasts:write', 'broadcasts:urgent'] },
   { id: 'events', he: 'אירועים וכרטיסים', short: 'אירועים', main: true, read: ['events:read', 'tickets:read', 'tabs:read', 'vendors:read'], write: ['events:write', 'tickets:write', 'tabs:write', 'vendors:write'], existingOnly: ['events:delete'] },
