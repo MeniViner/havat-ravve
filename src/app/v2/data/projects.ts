@@ -167,6 +167,12 @@ export async function deleteProject(actor: Actor, project: ProjectDoc, steps: Pi
   ]);
 }
 
+// Rules tie a volunteer audit entry to the exact step change in the same commit.
+function stepActivity(by: Actor, pid: string, sid: string, at: string, action: string, text = 'צעד בפרויקט') {
+  const op = activityOp(by, 'project', pid, action, text);
+  return { ...op, data: { ...op.data, projectStepId: sid, at } };
+}
+
 /** "לקחת": only if the step is still free and open. */
 export async function takeStep(ctx: Who, pid: string, sid: string) {
   const me = ctx.actor; const at = nowIso();
@@ -175,7 +181,7 @@ export async function takeStep(ctx: Who, pid: string, sid: string) {
     if (!s || s.done || (s.assignee && s.assignee.uid !== me.uid)) throw new ConflictError();
     tx.update(stepsPath(pid), sid, { assignee: me, updatedAt: at });
     tx.update(PROJECTS, pid, { ...memberPatch(me), updatedAt: at });
-    const log = activityOp(me, 'project', pid, 'assigned', 'צעד בפרויקט');
+    const log = stepActivity(me, pid, sid, at, 'assigned');
     tx.set(log.col, log.id, log.data);
   });
 }
@@ -186,7 +192,7 @@ export async function releaseStep(ctx: Who, pid: string, sid: string) {
     const s = await tx.get<StepDoc>(stepsPath(pid), sid);
     if (!s || s.done || s.assignee?.uid !== me.uid) throw new ConflictError();
     tx.update(stepsPath(pid), sid, { assignee: null, updatedAt: at });
-    const log = activityOp(me, 'project', pid, 'released', 'צעד בפרויקט');
+    const log = stepActivity(me, pid, sid, at, 'released');
     tx.set(log.col, log.id, log.data);
   });
 }
@@ -199,7 +205,7 @@ export async function completeStep(ctx: Who, pid: string, sid: string, steps: Pi
     if (!s || s.done) throw new ConflictError();
     tx.update(stepsPath(pid), sid, { done: true, doneBy: me, doneAt: at, updatedAt: at });
     tx.update(PROJECTS, pid, { ...memberPatch(me), updatedAt: at, ...(last ? { status: 'done', doneAt: at } : {}) });
-    const log = activityOp(me, 'project', pid, 'done', 'צעד בפרויקט');
+    const log = stepActivity(me, pid, sid, at, 'done');
     tx.set(log.col, log.id, log.data);
   });
 }
@@ -209,7 +215,7 @@ export async function reopenStep(ctx: Who, pid: string, sid: string) {
   await write.batch([
     { op: 'update', col: stepsPath(pid), id: sid, data: { done: false, doneBy: null, doneAt: null, updatedAt: at } },
     { op: 'update', col: PROJECTS, id: pid, data: { status: 'active', doneAt: null, updatedAt: at } },
-    activityOp(ctx.actor, 'project', pid, 'undone', 'צעד בפרויקט'),
+    stepActivity(ctx.actor, pid, sid, at, 'undone'),
   ]);
 }
 /** P4 "שליחה": a short update in the step's thread; the project's selected members get an in-app notification (no push). */
@@ -218,7 +224,7 @@ export async function postUpdate(ctx: Who, project: ProjectDoc, step: StepDoc, t
   const at = nowIso();
   await write.batch([
     { op: 'update', col: stepsPath(project.id), id: step.id, data: { updates: push({ by: ctx.actor, at, text: t }), updatedAt: at } },
-    activityOp(ctx.actor, 'project', project.id, 'edited', 'עדכון לצעד בפרויקט'),
+    stepActivity(ctx.actor, project.id, step.id, at, 'edited', 'עדכון לצעד בפרויקט'),
   ]);
   const to = [...(project.memberUids || project.members.map((m) => m.uid)), step.assignee?.uid || ''];
   void notify(to, { kind: 'task', title: `עדכון ב${shortTitle(project)}`, sub: `${step.title}: ${t}`.slice(0, 140), link: stepLink(project.id, step.id), refId: step.id, by: ctx.actor, push: false }).catch(() => {});
