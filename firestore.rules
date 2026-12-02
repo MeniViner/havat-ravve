@@ -227,12 +227,18 @@ service cloud.firestore {
    allow update: if isStaff() && incoming() == resource.data;
   }
   match /shopping/{id} {
-   function photosOk(){return incoming().get('photos', null) == null || (incoming().photos is list && incoming().photos.size() <= 6);}
-   function itemShape(){return incoming().keys().hasOnly(['title','note','link','photo','photos','category','createdBy','createdAt','bought','boughtBy','boughtAt','expireAt','updatedAt','qty','urgent','urgentDueAt','taskId','notAvailable','notAvailableAt','tripId','foundWhere']) && photoOk(incoming().get('photo','')) && photosOk() && str(incoming().get('taskId', ''), 80) && incoming().get('notAvailable', false) is bool && optStr('notAvailableAt', 40) && str(incoming().get('tripId', ''), 80) && str(incoming().get('foundWhere', ''), 200) && str(incoming().qty, 40) && incoming().urgent is bool && str(incoming().title, 200) && incoming().title.size() >= 1 && str(incoming().note, 1000) && str(incoming().link, 2000) && (incoming().link == '' || incoming().link.matches('https://.*')) && shoppingCategory(incoming().category) && optIso('urgentDueAt') && incoming().bought is bool && str(incoming().createdAt, 40) && str(incoming().updatedAt, 40) && ((incoming().bought == false && incoming().boughtBy == null && incoming().boughtAt == null && incoming().expireAt == null) || (incoming().bought == true && incoming().boughtBy is map && str(incoming().boughtAt, 40) && str(incoming().expireAt, 40)));}
+   function photoEntryOk(a, i){return a.size() <= i || (a[i] != '' && photoOk(a[i]));}
+   function photosOk(){
+    let a = incoming().get('photos', null);
+    let main = incoming().get('photo', '');
+    return a == null || (a is list && a.size() <= 6 && (a.size() < 6 || main == '' || a.hasAny([main]))
+     && photoEntryOk(a, 0) && photoEntryOk(a, 1) && photoEntryOk(a, 2) && photoEntryOk(a, 3) && photoEntryOk(a, 4) && photoEntryOk(a, 5));
+   }
+   function itemShape(){return incoming().keys().hasOnly(['title','note','link','photo','photos','category','createdBy','createdAt','bought','boughtBy','boughtAt','expireAt','updatedAt','qty','urgent','urgentDueAt','taskId','notAvailable','notAvailableAt','tripId','foundWhere']) && photoOk(incoming().get('photo','')) && str(incoming().get('taskId', ''), 80) && incoming().get('notAvailable', false) is bool && optStr('notAvailableAt', 40) && str(incoming().get('tripId', ''), 80) && str(incoming().get('foundWhere', ''), 200) && str(incoming().qty, 40) && incoming().urgent is bool && str(incoming().title, 200) && incoming().title.size() >= 1 && str(incoming().note, 1000) && str(incoming().link, 2000) && (incoming().link == '' || incoming().link.matches('https://.*')) && shoppingCategory(incoming().category) && optIso('urgentDueAt') && incoming().bought is bool && str(incoming().createdAt, 40) && str(incoming().updatedAt, 40) && ((incoming().bought == false && incoming().boughtBy == null && incoming().boughtAt == null && incoming().expireAt == null) || (incoming().bought == true && incoming().boughtBy is map && str(incoming().boughtAt, 40) && str(incoming().expireAt, 40)));}
    function optStr(field, max){return incoming().get(field, null) == null || str(incoming().get(field, null), max);}
    allow read: if isStaff();
-   allow create: if isStaff() && itemShape() && actorOk(incoming().createdBy) && incoming().bought == false;
-   allow update: if isStaff() && itemShape() && incoming().createdBy == resource.data.createdBy && incoming().createdAt == resource.data.createdAt && (incoming().bought == resource.data.bought || incoming().bought == false || actorOk(incoming().boughtBy));
+   allow create: if isStaff() && itemShape() && photosOk() && actorOk(incoming().createdBy) && incoming().bought == false;
+   allow update: if isStaff() && itemShape() && (!changed().hasAny(['photo','photos']) || photosOk()) && incoming().createdBy == resource.data.createdBy && incoming().createdAt == resource.data.createdAt && (incoming().bought == resource.data.bought || incoming().bought == false || actorOk(incoming().boughtBy));
    allow delete: if isStaff();
   }
   // S6, S7: a shopping trip. Only the shopper writes it; a manager may delete it (the items keep what happened to them)
