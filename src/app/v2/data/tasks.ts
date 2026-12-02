@@ -513,6 +513,7 @@ export async function setDone(actor: Actor, t: Task, done: boolean) {
 export async function doneWithPhoto(actor: Actor, t: Task, photo: string, note: string) {
   const now = nowIso();
   const patch: Record<string, unknown> = { updatedAt: now, doneNote: note.trim() };
+  if (photo && !taskPhotoBudget({ ...t, donePhoto: photo })) throw new ConflictError('התמונה גדולה מדי לגלריה. צלמו מחדש או שמרו בלי תמונה');
   if (photo) patch.donePhoto = photo;
   if (!t.done) Object.assign(patch, { done: true, doneBy: actor, doneAt: now }, !t.assignee && !t.templateId ? { assignee: actor } : {});
   await write.update('tasks', t.id, patch);
@@ -522,6 +523,7 @@ export async function doneWithPhoto(actor: Actor, t: Task, photo: string, note: 
 /** After done (old T3): add or replace the done photo, add or edit the done note. The done stamp itself stays. */
 export async function setDoneDetails(actor: Actor, t: Task, data: { donePhoto?: string; doneNote?: string }) {
   const patch: Record<string, unknown> = { updatedAt: nowIso() };
+  if (data.donePhoto !== undefined && !taskPhotoBudget({ ...t, donePhoto: data.donePhoto })) throw new ConflictError('התמונה גדולה מדי לגלריה. צלמו מחדש');
   if (data.donePhoto !== undefined) patch.donePhoto = data.donePhoto;
   if (data.doneNote !== undefined) patch.doneNote = data.doneNote.trim().slice(0, 2000);
   await write.update('tasks', t.id, patch);

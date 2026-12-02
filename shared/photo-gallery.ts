@@ -16,7 +16,17 @@ export function replaceGalleryMain(d: { photo?: unknown; photos?: unknown }, pho
   return { photo: photos[0] || '', photos };
 }
 
-// All accepted photo strings are ASCII; leave headroom for task notes/metadata and Firestore encoding.
-export function taskPhotoBudget(d: { photo?: unknown; photos?: unknown; donePhoto?: unknown }): boolean {
-  return [d.photo, d.donePhoto, ...strings(d.photos)].reduce<number>((n, p) => n + (typeof p === 'string' ? p.length : 0), 0) <= 850_000;
+// Accepted photo strings are ASCII. Keep space for task notes and Firestore metadata.
+const TASK_PHOTO_BUDGET = 850_000;
+type TaskPhotoFields = { photo?: unknown; photos?: unknown; donePhoto?: unknown };
+const length = (p: unknown) => typeof p === 'string' ? p.length : 0;
+const galleryBytes = (d: TaskPhotoFields) => length(d.photo) + strings(d.photos).reduce((n, p) => n + p.length, 0);
+
+export function taskPhotoBudget(d: TaskPhotoFields): boolean {
+  return galleryBytes(d) + length(d.donePhoto) <= TASK_PHOTO_BUDGET;
+}
+
+// Replacing a completion photo releases the previous one's capacity.
+export function taskCompletionPhotoLimit(d: TaskPhotoFields): number {
+  return Math.max(0, Math.min(380_000, TASK_PHOTO_BUDGET - galleryBytes(d)));
 }

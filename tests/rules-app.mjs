@@ -720,6 +720,12 @@ try{
  await setDoc(doc(vol,'tasks','t-photo-budget'),task('vol',{photo:big}));
  await v2ok(updateDoc(doc(vol,'tasks','t-photo-budget'),{donePhoto:big,updatedAt:now}),'task photos: older large main and completion photos remain valid');
  await v2no(updateDoc(doc(vol,'tasks','t-photo-budget'),{photos:[big],updatedAt:now}),'task photos: combined document budget refuses a duplicated large image');
+ const galleryLimitTask = doc(vol,'tasks','t-photo-completes');
+ const entries = Array.from({length:6},(_,i)=>'data:image/webp;base64,'+'A'.repeat(78600)+i);
+ await setDoc(galleryLimitTask,task('vol',{photos:entries}));
+ const remaining = 850000 - entries.reduce((sum,x)=>sum+x.length,0);
+ const compatible = 'data:image/webp;base64,' + 'A'.repeat(remaining - 'data:image/webp;base64,'.length);
+ await v2ok(updateDoc(galleryLimitTask,{done:true,doneBy:A('vol'),doneAt:now,donePhoto:compatible,updatedAt:now}),'task photos: resized photo and task completion save together');
  await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{shoppingId:'abc',updatedAt:now}),'tasks 4 staff links a shopping item');
  await v2no(updateDoc(doc(vol,'tasks','t-noa'),{title:'אחר',updatedAt:now}),'tasks 5 staff edits the title');
  await v2ok(updateDoc(doc(mgr,'tasks','t-noa'),{assignee:A('dana'),takenAt:now,updatedAt:now}),'tasks 6 manager assigns');

@@ -1,3 +1,4 @@
+import { taskCompletionPhotoLimit } from '../../../../../shared/photo-gallery';
 // T3 (task), C3 (task with links), C4 (who the task is on) and C6 (done with a photo).
 import { useState, type ReactNode } from 'react';
 import type { ScreenProps } from '../../ctx';
@@ -57,7 +58,7 @@ export function TaskScreen({ ctx, params }: ScreenProps) {
   const photo = usePhotoPicker((p) => { if (t) addTaskPhoto(ctx.actor, t, p).then(() => toast.show({ text: 'התמונה נוספה למשימה' })).catch(fail); }, 'task', 80_000);
   const [viewing, setViewing] = useState<string | null>(null);
   // after done (old T3): add or replace the photo of what was done, add or edit the note
-  const donePhoto = usePhotoPicker((p) => { if (t) setDoneDetails(ctx.actor, t, { donePhoto: p }).then(() => toast.show({ text: 'התמונה נשמרה' })).catch(fail); });
+  const donePhoto = usePhotoPicker((p) => { if (t) setDoneDetails(ctx.actor, t, { donePhoto: p }).then(() => toast.show({ text: 'התמונה נשמרה' })).catch(fail); }, 'task', taskCompletionPhotoLimit(t ?? {}));
   const [note, setNote] = useState<string | null>(null);
   const remove = useRemove();
   if (!t) return r.loading ? <Loading /> : <Missing backTo="/tasks" label="משימות" />;
@@ -272,8 +273,8 @@ export function DonePhotoScreen({ ctx, params }: ScreenProps) {
   const r = useTaskV2(params.id, ctx);
   const fail = useFail(); const toast = useToast();
   const [shot, setShot] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
-  const photo = usePhotoPicker(setShot);
   const t = r.item as Task | null;
+  const photo = usePhotoPicker(setShot, 'task', taskCompletionPhotoLimit(t ?? {}));
   if (!t) return r.loading ? <Loading /> : <Missing backTo="/tasks" label="משימות" />;
   const save = async () => {
     setBusy(true);
