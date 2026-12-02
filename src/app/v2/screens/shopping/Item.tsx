@@ -85,9 +85,9 @@ function ItemView({ item, ctx, onBack }: { item: ShoppingItem; ctx: ScreenProps[
           {photos.length > 1 && (
             <div className="shopping-strip" role="group" aria-label="כל התמונות של הפריט">
               {photos.map((p) => (
-                <button key={p} type="button" className={`shopping-thumbnail${p === item.photo ? ' shopping-thumbnail--main' : ''}`} aria-label={p === item.photo ? 'התמונה הראשית' : 'תמונה נוספת'} onClick={() => setViewing(p)}>
+                <button key={p} type="button" className={`shopping-thumbnail${p === photos[0] ? ' shopping-thumbnail--main' : ''}`} aria-label={p === photos[0] ? 'התמונה הראשית' : 'תמונה נוספת'} onClick={() => setViewing(p)}>
                   <img loading="lazy" alt="" src={p} />
-                  {p === item.photo && <span className="shopping-thumbnail__tag">ראשית</span>}
+                  {p === photos[0] && <span className="shopping-thumbnail__tag">ראשית</span>}
                 </button>
               ))}
             </div>
@@ -107,7 +107,7 @@ function ItemView({ item, ctx, onBack }: { item: ShoppingItem; ctx: ScreenProps[
       )}
       <Sheet open={!!viewing} onClose={() => setViewing(null)} title={item.title || 'תמונה'}>
         {viewing && <img className="shopping-photo" src={viewing} alt={item.title} />}
-        {viewing && viewing !== item.photo && (
+        {viewing && viewing !== photos[0] && (
           <Button size="tall" grow onClick={() => { setMainItemPhoto(ctx.actor, item, viewing).then(() => setViewing(null)).catch(fail); }}>הגדר כתמונה ראשית</Button>
         )}
       </Sheet>
