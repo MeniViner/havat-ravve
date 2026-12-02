@@ -208,3 +208,7 @@ button.farm-item, a.farm-item { cursor: pointer; }
 .staffing-name-strip button + button { border-inline-start: 1px solid var(--line); }
 .staffing-more-names { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; border: 0; border-radius: 6px; background: transparent; color: var(--action); cursor: pointer; }
 .staffing-gap{background:#fff3ef;color:#873927;flex-wrap:wrap}.staffing-gap small{flex-basis:100%}.staffing-detail summary{cursor:pointer;padding-block:4px;font-weight:600}.staffing-detail[open] summary{margin-block-end:8px}.staffing-detail>div{display:grid;grid-template-columns:1fr auto;gap:4px;margin:6px 0}.staffing-track{display:block;position:relative;grid-column:span 2;background:#edeeeb;height:6px;border-radius:3px;direction:ltr}.staffing-track i{position:absolute;background:#1f5a4a;height:100%;border-radius:3px}.staffing-track.volunteer i{background:#ba6a36}.staffing-detail label{display:flex;gap:9px;align-items:center;margin-block-start:10px}
+
+/* The day's "מה קורה היום" headline (kind 'today'), above who's at the farm */
+.farm-today__text { margin: 0; font-size: 17px; line-height: 1.5; font-weight: 700; }
+.farm-todayform { display: grid; gap: 12px; }

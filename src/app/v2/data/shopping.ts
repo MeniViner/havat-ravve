@@ -173,6 +173,7 @@ export function timeline(item: ShoppingItem, acts: Activity[], history: Shopping
     else if (a.action === 'unbought') t = `${g(n, 'החזיר', 'החזירה')} לרשימה`;
     else if (a.action === 'unavailable') t = `${g(n, 'סימן', 'סימנה')} שלא היה במדף`;
     else if (a.action === 'photo') t = `${g(n, 'הוסיף', 'הוסיפה')} תמונה`;
+    else if (a.action === 'mainPhoto') t = `${g(n, 'הגדיר', 'הגדירה')} תמונה ראשית`;
     else continue;
     lines.push({ at: a.at, text: `${who} ${t}` });
   }
@@ -263,6 +264,22 @@ export const logQtyChange = (actor: Actor, item: ShoppingItem, qty: string) => l
 export async function setItemPhoto(actor: Actor, item: ShoppingItem, photo: string) {
   await write.update('shopping', item.id, { photo, updatedAt: nowIso() });
   logActivity(actor, 'shopping', item.id, 'photo', item.title);
+}
+/** All of an item's photos, main first: the single `photo` stays the main one the lists show; `photos` holds the full set (older items carry only `photo`). */
+export const photosOf = (item: Pick<ShoppingItem, 'photo' | 'photos'>): string[] => {
+  const all = item.photos?.length ? [...new Set(item.photos)] : item.photo ? [item.photo] : [];
+  return item.photo && all.includes(item.photo) ? [item.photo, ...all.filter((p) => p !== item.photo)] : all;
+};
+/** Adds one more photo (up to 6). The first photo also becomes the main one. */
+export async function addItemPhoto(actor: Actor, item: ShoppingItem, photo: string) {
+  const photos = [...new Set([...(item.photos ?? (item.photo ? [item.photo] : [])), photo])].slice(0, 6);
+  await write.update('shopping', item.id, { photos, ...(item.photo ? {} : { photo }), updatedAt: nowIso() });
+  logActivity(actor, 'shopping', item.id, 'photo', item.title);
+}
+/** Chooses which of the item's photos is the main one shown in the lists. */
+export async function setMainItemPhoto(actor: Actor, item: ShoppingItem, photo: string) {
+  await write.update('shopping', item.id, { photo, updatedAt: nowIso() });
+  logActivity(actor, 'shopping', item.id, 'mainPhoto', item.title);
 }
 /** Deletes when the undo window closes (as the old screen did): undo never has to re-create someone else's item,
  *  which the rules refuse. Returns the undo. */

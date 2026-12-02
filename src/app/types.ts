@@ -114,6 +114,8 @@ export type ShoppingItem = {
   note: string;
   link: string;
   photo?: string;
+  /** Every photo of the item (up to 6); `photo` stays the main one the lists show. Missing on older items. */
+  photos?: string[];
   category: ShoppingCategory;
   qty: string;
   urgent: boolean;
@@ -250,7 +252,7 @@ export type ContactGuest = { id: string; accountUid: string; customerNumber?: nu
 export type ContactReply = { id: string; contactId: string; accountUid: string; text: string; by: Actor; createdAt: string };
 export type AppNotification = { id: string; contactId?: string; type: NotificationType; title: string; text: string; link: string; refId: string; createdAt: string; handled: boolean; handledBy: Actor | null; handledAt: string | null };
 
-export type CalendarKind = 'manual' | 'visit' | 'event' | 'presence' | 'meeting' | 'planning';
+export type CalendarKind = 'manual' | 'visit' | 'event' | 'presence' | 'meeting' | 'planning' | 'today';
 export type CalendarItem = { id: string; ownerUid: string; ownerName: string; title: string; date: string; time: string; kind: CalendarKind; refId: string; createdAt: string;
   /** v2 (optional): presence hours; 'HH:MM' strings. Missing on older presence = all day. */ from?: string; to?: string; note?: string; audience?: 'all' | 'managers'; participants?: string[]; reminder?: string;
   /** v2: when the Worker should send the reminder (ISO) and when it did. */ remindAt?: string | null; reminderSentAt?: string | null };

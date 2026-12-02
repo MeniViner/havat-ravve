@@ -1,15 +1,15 @@
 // Q30-Calendar (F2-Month with a 'היום' button beside the month arrows) and F3-Day (plus the week view the segmented control
 // offers): presence marks, event and visit dots, the day's items. The owners / volunteers legend is in the day view only, one
 // line under the hour axis (RULES small additions); the month view keeps only its own bar / dot legend (Q30).
-import { useMemo } from 'react';
-import { AppScreen, go } from '../../core';
+import { useMemo, useState } from 'react';
+import { AppScreen, go, useToast } from '../../core';
 import { navigate, useParam } from '../../../router';
-import { Avatar, Icon, Segmented } from '../../kit';
+import { Avatar, Button, Field, Icon, Segmented, Sheet } from '../../kit';
 import { DAY_LETTERS, MONTHS, ddmm, dayName, hhmm, inDays, longDate } from '../../format';
 import { now } from '../../../clock';
 import type { ScreenProps, V2Ctx } from '../../ctx';
 import type { Task } from '../../../types';
-import { useCalendarRange, useRoutines } from '../../data/farm';
+import { deleteCalItem, saveTodayNote, useCalendarRange, useRoutines, type FarmCalItem } from '../../data/farm';
 import {
   addDays, axisPct, barLabel, barSpan, barWidth, countsByDay, dayEntries, dayNum, dayPeople, firstOf, holdsToday, isPresence, isVolunteer, monthEnd, monthGrid, monthStart, shiftMonth,
   weekDays, type CalItem, type Entry,
@@ -168,6 +168,8 @@ function DayView({ ctx, date, set, header, seg }: ViewProps) {
   const routines = useRoutines(date, ctx.manager);
   const people = dayPeople(cal.items, date, ctx.today, nowMin);
   const rows = useMemo(() => buildDayRows(ctx, date, cal.items, routines.items), [ctx, date, cal.items, routines.items]);
+  const todayNote = cal.items.find((it) => it.kind === 'today' && it.date === date);
+  const [noteEditing, setNoteEditing] = useState(false);
   const rel = inDays(date);
   const nowPct = axisPct(hhmm(now()));
   return (
@@ -179,6 +181,12 @@ function DayView({ ctx, date, set, header, seg }: ViewProps) {
           onToday={holdsToday('day', date, ctx.today) ? undefined : () => set('day', ctx.today)} />
       </div>
       {seg}
+      {(todayNote || ctx.manager) && (
+        <section className="farm-card farm-today">
+          <div className="farm-cardhead"><h2>מה קורה היום</h2>{ctx.manager && <button type="button" className="farm-link" onClick={() => setNoteEditing(true)}>{todayNote ? 'עריכה' : 'הוספה'}</button>}</div>
+          {todayNote ? <p className="farm-today__text">{todayNote.title}</p> : <p className="farm-empty">עוד אין כותרת ליום הזה.</p>}
+        </section>
+      )}
       <section className="farm-card farm-axiscard">
         <div className="farm-cardhead" style={{ padding: 0 }}><h2>מי בחווה · {people.length}</h2>{isToday && <span className="farm-cardhead__aside">עכשיו {hhmm(now())}</span>}</div>
         {people.length ? (
@@ -201,7 +209,32 @@ function DayView({ ctx, date, set, header, seg }: ViewProps) {
         <div className="farm-cardhead"><h2>מה קורה · {rows.length}</h2>{ctx.manager && <button type="button" className="farm-link" onClick={() => go(`/farm/calendar/new?date=${date}`)}>הוספה</button>}</div>
         {rows.length ? <ul className="farm-list">{rows.map(({ key, ...r }) => <ItemRow key={key} {...r} />)}</ul> : <p className="farm-empty">אין פריטים ביום הזה.</p>}
       </section>
+      <Sheet open={noteEditing} onClose={() => setNoteEditing(false)} title="מה קורה היום">
+        <TodayNoteForm ctx={ctx} date={date} existing={todayNote ?? null} onDone={() => setNoteEditing(false)} />
+      </Sheet>
     </AppScreen>
+  );
+}
+
+/** The day's headline editor: one short line ("נטיעות בגן החדש"), saved as a calendar item of kind 'today'. */
+function TodayNoteForm({ ctx, date, existing, onDone }: { ctx: V2Ctx; date: string; existing: FarmCalItem | null; onDone: () => void }) {
+  const toast = useToast();
+  const [text, setText] = useState(existing?.title || '');
+  const fail = (e: unknown) => toast.refused(`לא נשמר. ${(e as Error)?.message || ''}`.trim());
+  const save = async () => {
+    if (!text.trim()) return;
+    try { await saveTodayNote(ctx.actor, date, text, existing); onDone(); } catch (e) { fail(e); }
+  };
+  const remove = async () => {
+    if (!existing) return;
+    try { await deleteCalItem(ctx.actor, existing); onDone(); } catch (e) { fail(e); }
+  };
+  return (
+    <div className="farm-todayform">
+      <Field label="כותרת ליום" value={text} maxLength={200} onChange={(e) => setText(e.target.value)} />
+      <Button size="tall" grow disabled={!text.trim()} onClick={() => { void save(); }}>שמירה</Button>
+      {existing && <Button variant="outline" grow onClick={() => { void remove(); }}>מחיקת הכותרת</Button>}
+    </div>
   );
 }
 
@@ -222,7 +255,7 @@ function AxisRow({ ctx, e }: { ctx: V2Ctx; e: Entry }) {
 type DayRow = { key: string; time: string; sort: string; title: string; meta: string; href: string | null; done?: boolean };
 /** F3 "מה קורה": calendar items (not presence) and the day's routines, by time. */
 function buildDayRows(ctx: V2Ctx, date: string, items: CalItem[], routines: Task[]): DayRow[] {
-  const rows: DayRow[] = items.filter((it) => it.date === date && !isPresence(it)).map((it) => ({
+  const rows: DayRow[] = items.filter((it) => it.date === date && !isPresence(it) && it.kind !== 'today').map((it) => ({
     key: it.id, time: itemTime(it), sort: itemTime(it) === 'כל היום' ? '00:00' : itemTime(it), title: it.title, meta: itemMeta(ctx, it), href: itemTarget(ctx, it, date),
   }));
   for (const t of routines) {
