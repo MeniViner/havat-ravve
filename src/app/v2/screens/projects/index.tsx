@@ -1,5 +1,6 @@
 // v2 screens: projects (P2-P5) and the projects block shown above the tasks for managers (P1, P6).
-// Managers and owners only (routes are manager-gated; the block renders nothing for staff).
+// Managers see every project; volunteers see (and take steps in) only the projects marked open to the team (audience 'team').
+// Creating and editing projects stays with managers and owners (those routes are manager-gated).
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import type { ScreenProps, V2Ctx } from '../../ctx';
 import { AppScreen, go, useRemove, useToast } from '../../core';
@@ -14,13 +15,13 @@ import { ddmm, dayComma, dayTime, firstName } from '../../format';
 import { gw } from '../../gender';
 import type { Actor } from '../../../types';
 import {
-  useProjects, useProject, useSteps, projectLink, stepLink,
+  useVisibleProjects, useProject, useSteps, projectLink, stepLink,
   createProject, saveProject, deleteProject, takeStep, releaseStep, completeStep, reopenStep, postUpdate, splitStep, updateStep,
   type ProjectDoc, type StepDoc, type DraftStep,
 } from '../../data/projects';
 import {
   progressOf, freeLabel, countLabel, deadlineLabel, deadlineUrgent, goalLine, shortTitle, membersOf, stepState, stepMeta,
-  stepNumber, previousStep, filterProjects, blockProjects, deadlineInput, type ListTab,
+  stepNumber, previousStep, filterProjects, blockProjects, deadlineInput, isTeamProject, type Audience, type ListTab,
 } from './logic';
 import './projects.css';
 
@@ -37,10 +38,11 @@ function useFail() {
     else toast.refused(`לא נשמר. ${(e as Error)?.message || ''}`.trim());
   };
 }
-const ManagersTag = () => <Tag tone="warm">מנהלים</Tag>;
+/** Shown to managers on each project, so a managers-only one is told apart from one volunteers can see. */
+const AudienceTag = ({ project }: { project: Pick<ProjectDoc, 'audience'> }) => (isTeamProject(project) ? <Tag tone="outline">פתוח למתנדבים</Tag> : <Tag tone="warm">מנהלים בלבד</Tag>);
 
 // ---------- project card (P1 block, P2 list) ----------
-function ProjectCard({ project, variant }: { project: ProjectDoc; variant: 'block' | 'list' }) {
+function ProjectCard({ project, variant, manager }: { project: ProjectDoc; variant: 'block' | 'list'; manager: boolean }) {
   const steps = useSteps(project.id);
   const p = progressOf(steps.items);
   const members = membersOf(project);
@@ -51,6 +53,7 @@ function ProjectCard({ project, variant }: { project: ProjectDoc; variant: 'bloc
     <Card layout="col" className="projects-card" {...to(projectLink(project.id))}>
       <div className="projects-card__head">
         <b className="projects-card__title">{project.title}</b>
+        {manager && <AudienceTag project={project} />}
         <span className="projects-card__count">{countLabel(p)}</span>
       </div>
       {p.total > 0 && <ProgressSegments tone="warm" total={p.total} done={p.done} label={`${p.done} מתוך ${p.total} צעדים הושלמו`} />}
@@ -64,21 +67,21 @@ function ProjectCard({ project, variant }: { project: ProjectDoc; variant: 'bloc
 }
 
 // ---------- P1 / P6: the block above the tasks ----------
-/** The 'פרויקטים' block that TasksRoot shows above all regular tasks for managers (P1/P6). Renders nothing for staff.
+/** The 'פרויקטים' block that TasksRoot shows above all regular tasks (P1/P6): every project for managers, the ones open to volunteers for everyone else (nothing when there are none).
  *  It returns a fragment, so its header and cards take the root's own gap. `spaced` adds the 8px P6 shows above the header. */
 export function ProjectsBlock({ ctx, spaced }: { ctx: V2Ctx; spaced?: boolean }): ReactNode {
   useClockVersion();
-  const projects = useProjects(ctx.manager);
-  if (!ctx.manager) return null;
+  const projects = useVisibleProjects(ctx.manager);
+  if (!ctx.manager && !projects.items.some((p) => p.status !== 'done')) return null;
   const active = projects.items.filter((p) => p.status !== 'done');
   const shown = blockProjects(projects.items, ctx.user.uid);
   return (
     <>
       <div className={`projects-blockhead${spaced ? ' projects-blockhead--spaced' : ''}`}>
-        <h2 className="projects-blockhead__title"><a className="projects-blockhead__titlelink" {...to('/projects')}>פרויקטים<ManagersTag /></a></h2>
+        <h2 className="projects-blockhead__title"><a className="projects-blockhead__titlelink" {...to('/projects')}>פרויקטים</a></h2>
         <a className="projects-blockhead__all" {...to('/projects')}><span>{active.length ? <>הכל · <span className="k-num">{active.length}</span></> : 'הכל'}</span></a>
       </div>
-      {shown.map((p) => <ProjectCard key={p.id} project={p} variant="block" />)}
+      {shown.map((p) => <ProjectCard key={p.id} project={p} variant="block" manager={ctx.manager} />)}
     </>
   );
 }
@@ -87,7 +90,7 @@ export function ProjectsBlock({ ctx, spaced }: { ctx: V2Ctx; spaced?: boolean })
 const TABS: { value: ListTab; label: string }[] = [{ value: 'active', label: 'פעילים' }, { value: 'mine', label: 'שלי' }, { value: 'done', label: 'הושלמו' }];
 export function ProjectsList({ ctx }: ScreenProps): ReactNode {
   useClockVersion();
-  const projects = useProjects(ctx.manager);
+  const projects = useVisibleProjects(ctx.manager);
   const q = useParam('tab');
   const tab: ListTab = q === 'mine' || q === 'done' ? q : 'active';
   const uid = ctx.user.uid;
@@ -96,8 +99,8 @@ export function ProjectsList({ ctx }: ScreenProps): ReactNode {
   const empty = tab === 'done' ? 'עוד אין פרויקטים שהושלמו.' : tab === 'mine' ? gw(ctx.profile.displayName || ctx.actor.name, 'אין פרויקט שאתה חלק ממנו.', 'אין פרויקט שאת חלק ממנו.', ctx.profile as never) : 'אין פרויקטים פעילים.';
   return (
     <AppScreen variant="detail">
-      <TopBar back={{ label: 'משימות', ...to('/tasks') }} end={<Button icon="plus" iconSize={18} {...to('/projects/new')}>פרויקט חדש</Button>} />
-      <div className="projects-titlerow"><PageTitle>פרויקטים</PageTitle><ManagersTag /></div>
+      <TopBar back={{ label: 'משימות', ...to('/tasks') }} end={ctx.manager ? <Button icon="plus" iconSize={18} {...to('/projects/new')}>פרויקט חדש</Button> : undefined} />
+      <div className="projects-titlerow"><PageTitle>פרויקטים</PageTitle></div>
       <ChipRow label="סינון">
         {TABS.map((t) => (
           <Chip key={t.value} selected={tab === t.value} onClick={() => go(t.value === 'active' ? '/projects' : `/projects?tab=${t.value}`, true)}>
@@ -105,9 +108,9 @@ export function ProjectsList({ ctx }: ScreenProps): ReactNode {
           </Chip>
         ))}
       </ChipRow>
-      {list.map((p) => <ProjectCard key={p.id} project={p} variant="list" />)}
+      {list.map((p) => <ProjectCard key={p.id} project={p} variant="list" manager={ctx.manager} />)}
       {!projects.loading && !list.length && <p className="projects-empty">{empty}</p>}
-      <span className="projects-note">מתנדבים לא רואים את המסך הזה.</span>
+      {ctx.manager && <span className="projects-note">מתנדבים רואים רק פרויקטים שסומנו "פתוח למתנדבים".</span>}
     </AppScreen>
   );
 }
@@ -148,20 +151,20 @@ function Missing({ backLabel, backTo }: { backLabel: string; backTo: string }) {
 export function ProjectScreen({ ctx, params }: ScreenProps): ReactNode {
   useClockVersion();
   const pid = params.id;
-  const project = useProject(pid, ctx.manager);
-  const steps = useSteps(pid, ctx.manager);
+  const project = useProject(pid);
+  const steps = useSteps(pid);
   const fail = useFail();
-  const p = project.item;
+  const p = project.item && (ctx.manager || isTeamProject(project.item)) ? project.item : null;
   if (!p) return project.loading ? <AppScreen variant="detail"><TopBar back={{ label: 'פרויקטים', ...to('/projects') }} /></AppScreen> : <Missing backLabel="פרויקטים" backTo="/projects" />;
   const prog = progressOf(steps.items);
   const members = membersOf(p);
   const take = (sid: string) => takeStep(ctx, pid, sid).catch(fail);
   return (
     <AppScreen variant="detail" gap={10}>
-      <TopBar back={{ label: 'פרויקטים', ...to('/projects') }} end={<Button variant="outline" icon="edit" iconSize={16} {...to(`/projects/${pid}/edit`)}>עריכה</Button>} />
+      <TopBar back={{ label: 'פרויקטים', ...to('/projects') }} end={ctx.manager ? <Button variant="outline" icon="edit" iconSize={16} {...to(`/projects/${pid}/edit`)}>עריכה</Button> : undefined} />
       <Hero className="projects-hero">
         <div className="projects-hero__head">
-          <span className="k-hero__meta">{goalLine(p)}</span>
+          <span className="k-hero__meta">{goalLine(p)}{ctx.manager && <> <AudienceTag project={p} /></>}</span>
           <h1 className="projects-hero__title">{p.title}</h1>
         </div>
         {prog.total > 0 && <Segments total={prog.total} done={prog.done} />}
@@ -177,7 +180,7 @@ export function ProjectScreen({ ctx, params }: ScreenProps): ReactNode {
           </ul>
         </section>
       )}
-      <Button variant="dashed" size="tall" icon="plus" iconSize={18} block {...to(`/projects/${pid}/edit?add=1`)}>צעד נוסף</Button>
+      {ctx.manager && <Button variant="dashed" size="tall" icon="plus" iconSize={18} block {...to(`/projects/${pid}/edit?add=1`)}>צעד נוסף</Button>}
     </AppScreen>
   );
 }
@@ -186,14 +189,14 @@ export function ProjectScreen({ ctx, params }: ScreenProps): ReactNode {
 export function StepScreen({ ctx, params }: ScreenProps): ReactNode {
   useClockVersion();
   const { id: pid, sid } = params;
-  const project = useProject(pid, ctx.manager);
-  const steps = useSteps(pid, ctx.manager);
+  const project = useProject(pid);
+  const steps = useSteps(pid);
   const toast = useToast();
   const fail = useFail();
   const [text, setText] = useState('');
   const [editing, setEditing] = useState(false);
   const [splitting, setSplitting] = useState(false);
-  const p = project.item;
+  const p = project.item && (ctx.manager || isTeamProject(project.item)) ? project.item : null;
   const step = steps.items.find((s) => s.id === sid) || null;
   if (!p || !step) {
     const loading = project.loading || steps.loading;
@@ -220,14 +223,17 @@ export function StepScreen({ ctx, params }: ScreenProps): ReactNode {
   const who = st === 'mine' ? 'עליך' : st === 'free' ? 'פנוי' : st === 'done' ? (step.doneBy?.name || '') : step.assignee!.name;
   const whoAction = st === 'mine' ? <Button variant="outline" onClick={() => releaseStep(ctx, pid, sid).catch(fail)}>לשחרר</Button>
     : st === 'free' ? <Button variant="outline" onClick={() => takeStep(ctx, pid, sid).catch(fail)}>לקחת</Button> : undefined;
+  // Managers can do everything on any step; a volunteer finishes their own step and reopens one they finished themselves (the rules say the same).
+  const canEdit = ctx.manager;
   const bar = st === 'done'
-    ? <BottomBar><Button variant="secondary" size="bar" grow onClick={() => reopenStep(ctx, pid, sid).catch(fail)}>להחזיר לרשימה</Button></BottomBar>
-    : <BottomBar><Button size="bar" grow icon="check" onClick={done}>בוצע</Button><Button variant="secondary" size="bar" style={{ padding: '0 18px' }} onClick={() => setSplitting(true)}>לפצל לצעדים</Button></BottomBar>;
+    ? (ctx.manager || step.doneBy?.uid === uid ? <BottomBar><Button variant="secondary" size="bar" grow onClick={() => reopenStep(ctx, pid, sid).catch(fail)}>להחזיר לרשימה</Button></BottomBar> : undefined)
+    : ctx.manager ? <BottomBar><Button size="bar" grow icon="check" onClick={done}>בוצע</Button><Button variant="secondary" size="bar" style={{ padding: '0 18px' }} onClick={() => setSplitting(true)}>לפצל לצעדים</Button></BottomBar>
+    : st === 'mine' ? <BottomBar><Button size="bar" grow icon="check" onClick={done}>בוצע</Button></BottomBar> : undefined;
   return (
     <AppScreen variant="detail" gap={10} bar={bar}>
-      <TopBar back={{ label: shortTitle(p), ...to(projectLink(pid)) }} end={<Button variant="outline" icon="edit" iconSize={16} onClick={() => setEditing(true)}>עריכה</Button>} />
+      <TopBar back={{ label: shortTitle(p), ...to(projectLink(pid)) }} end={canEdit ? <Button variant="outline" icon="edit" iconSize={16} onClick={() => setEditing(true)}>עריכה</Button> : undefined} />
       <div className="projects-sub">
-        <span className="projects-sub__line">צעד {n} מתוך {total} · פרויקט של מנהלים</span>
+        <span className="projects-sub__line">צעד {n} מתוך {total} · {isTeamProject(p) ? 'פרויקט פתוח למתנדבים' : 'פרויקט של מנהלים'}</span>
         <PageTitle size="detail" className="k-h1--detail-tight">{step.title}</PageTitle>
       </div>
       <DetailList className="projects-dl">
@@ -247,7 +253,7 @@ export function StepScreen({ ctx, params }: ScreenProps): ReactNode {
         )}
         <form className="projects-composer" onSubmit={send}>
           <label htmlFor="projects-update" className="k-sr">עדכון קצר</label>
-          <input id="projects-update" className="projects-composer__input" type="text" maxLength={500} placeholder="עדכון קצר למנהלים" value={text} onChange={(e) => setText(e.target.value)} />
+          <input id="projects-update" className="projects-composer__input" type="text" maxLength={500} placeholder={isTeamProject(p) ? 'עדכון קצר לצוות' : 'עדכון קצר למנהלים'} value={text} onChange={(e) => setText(e.target.value)} />
           <Button type="submit">שליחה</Button>
         </form>
       </section>
@@ -304,6 +310,7 @@ export function ProjectForm({ ctx, params }: ScreenProps): ReactNode {
   const fail = useFail();
   const [title, setTitle] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [audience, setAudience] = useState<Audience>('managers');
   const [drafts, setDrafts] = useState<Draft[]>(() => (editing ? [] : [blank()]));
   const [ready, setReady] = useState(!editing);
   const [error, setError] = useState('');
@@ -311,18 +318,18 @@ export function ProjectForm({ ctx, params }: ScreenProps): ReactNode {
   const [busy, setBusy] = useState(false);
   const remove = useRemove();
   const focusKey = useRef<number | null>(null);
-  // managers and owners only: staff cannot read projects under the rules, so a step is never given to them
+  // managers and owners, plus volunteers when the project is open to them (the rules only let a volunteer read an open one)
   const managers = useMemo(() => {
-    const list = ctx.team.filter((u) => (u.role === 'manager' || u.role === 'owner') && u.status !== 'blocked').map((u): Actor => ({ uid: u.uid, name: u.displayName }));
+    const list = ctx.team.filter((u) => (u.role === 'manager' || u.role === 'owner' || (audience === 'team' && u.role === 'staff')) && u.status !== 'blocked').map((u): Actor => ({ uid: u.uid, name: u.displayName }));
     if (!list.some((a) => a.uid === ctx.actor.uid)) list.push(ctx.actor); // the bootstrap owner (by email) may not carry the role yet
     return list.sort((a, b) => (a.uid === ctx.actor.uid ? -1 : b.uid === ctx.actor.uid ? 1 : a.name.localeCompare(b.name, 'he')));
-  }, [ctx.team, ctx.actor]);
+  }, [ctx.team, ctx.actor, audience]);
 
   // edit mode: fill the form once the project and its steps arrive; "?add=1" (P3 "צעד נוסף") opens an empty row at the end
   useEffect(() => {
     if (ready || !editing || !project.item || steps.loading) return;
     const p = project.item;
-    setTitle(p.title); setDeadline(deadlineInput(p));
+    setTitle(p.title); setDeadline(deadlineInput(p)); setAudience(isTeamProject(p) ? 'team' : 'managers');
     const rows: Draft[] = steps.items.map((s) => ({ key: ++draftKey, id: s.id, title: s.title, assignee: s.assignee }));
     if (add || !rows.length) { const b = blank(); rows.push(b); focusKey.current = b.key; }
     setDrafts(rows); setReady(true);
@@ -340,8 +347,8 @@ export function ProjectForm({ ctx, params }: ScreenProps): ReactNode {
     if (!title.trim()) { setError('צריך לכתוב לאן רוצים להגיע'); return; }
     setBusy(true);
     try {
-      if (editing && project.item) { await saveProject(ctx, project.item, steps.items, { title, deadline, steps: drafts }); go(projectLink(pid), true); }
-      else { const id = await createProject(ctx, { title, deadline, steps: drafts, eventId:params.event }); go(params.event ? '/manage/events/'+encodeURIComponent(params.event) : projectLink(id), true); }
+      if (editing && project.item) { await saveProject(ctx, project.item, steps.items, { title, deadline, steps: drafts, audience }); go(projectLink(pid), true); }
+      else { const id = await createProject(ctx, { title, deadline, steps: drafts, eventId:params.event, audience }); go(params.event ? '/manage/events/'+encodeURIComponent(params.event) : projectLink(id), true); }
     } catch (e) { fail(e); } finally { setBusy(false); }
   };
   if (editing && !ready && !project.loading && !project.item) return <Missing backLabel="פרויקטים" backTo="/projects" />;
@@ -364,6 +371,13 @@ export function ProjectForm({ ctx, params }: ScreenProps): ReactNode {
       <Field label="לאן רוצים להגיע" value={title} error={error || undefined} onChange={(e) => { setTitle(e.target.value); if (error) setError(''); }} />
       <Field label="עד מתי" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
       <div className="projects-group">
+      <span className="projects-group__label">מי רואה את הפרויקט</span>
+      <RadioList label="מי רואה את הפרויקט">
+        <RadioRow compact checked={audience === 'managers'} title="מנהלים בלבד" meta="מתנדבים לא רואים אותו" onSelect={() => setAudience('managers')} />
+        <RadioRow compact checked={audience === 'team'} title="מנהלים ומתנדבים" meta="מתנדבים רואים את הפרויקט ויכולים לקחת בו צעדים" onSelect={() => setAudience('team')} />
+      </RadioList>
+      </div>
+      <div className="projects-group">
         <span className="projects-group__label" id="projects-steps-label">הצעדים בדרך</span>
         {drafts.length > 0 && (
           <section className="k-card k-card--list" aria-labelledby="projects-steps-label">
@@ -383,10 +397,10 @@ export function ProjectForm({ ctx, params }: ScreenProps): ReactNode {
         )}
       </div>
       <Button variant="dashed" size="tall" icon="plus" iconSize={18} block onClick={addRow}>צעד נוסף</Button>
-      <span className="projects-hint">צעד בלי מנהל נשאר פנוי, וכל מנהל יכול לקחת אותו.</span>
+      <span className="projects-hint">{audience === 'team' ? 'צעד בלי שם נשאר פנוי, וכל מנהל או מתנדב יכול לקחת אותו.' : 'צעד בלי מנהל נשאר פנוי, וכל מנהל יכול לקחת אותו.'}</span>
       <Sheet open={!!picked} onClose={() => setPicking(null)} title={`על מי צעד ${pickedN}`}>
         <RadioList label="על מי">
-          <RadioRow compact checked={!picked?.assignee} title="פנוי" meta="כל מנהל יכול לקחת אותו" onSelect={() => { if (picked) setRow(picked.key, { assignee: null }); setPicking(null); }} />
+          <RadioRow compact checked={!picked?.assignee} title="פנוי" meta={audience === 'team' ? 'כל מנהל או מתנדב יכול לקחת אותו' : 'כל מנהל יכול לקחת אותו'} onSelect={() => { if (picked) setRow(picked.key, { assignee: null }); setPicking(null); }} />
           {managers.map((m) => (
             <RadioRow key={m.uid} compact checked={picked?.assignee?.uid === m.uid} leading={<Avatar name={m.name} size={36} tone={m.uid === ctx.user.uid ? 'me' : 'default'} />}
               title={m.uid === ctx.user.uid ? `${m.name} (אני)` : m.name} onSelect={() => { if (picked) setRow(picked.key, { assignee: m }); setPicking(null); }} />

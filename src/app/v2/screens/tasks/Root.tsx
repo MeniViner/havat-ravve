@@ -72,7 +72,7 @@ export function TasksRoot({ ctx }: ScreenProps) {
   const timeGroups = groupByTime(tasks, uid, today, true);
   const myOpen = tasks.filter((t) => isMine(t, uid) && !t.done);
   const [myLate, myRows] = splitOverdue(mineTasks, uid, today);
-  const stepsShown = ctx.manager && !eventId ? mineSteps : [];
+  const stepsShown = !eventId ? mineSteps : [];
   const stepsOpen = stepsShown.filter((s) => !s.step.done);
   const stepsDone = stepsShown.filter((s) => s.step.done);
   const doneToday = progress.done;
@@ -93,7 +93,7 @@ export function TasksRoot({ ctx }: ScreenProps) {
       {progress.total > 0 && <ProgressSegments className="tasks-progress" total={progress.total} done={progress.done} caption={caption} />}
       {offline && <OfflineQueue uid={uid} />}
       {failed && <Strip tone="red" role="alert" className="tasks-loaderr">{loadError(root.error)}</Strip>}
-      {ctx.manager && !eventId && <ProjectsBlock ctx={ctx} />}
+      {!eventId && <ProjectsBlock ctx={ctx} />}
       {eventId && (
         <ChipRow label="סינון">
           <Chip selected onClick={() => go('/tasks', true)}><span className="tasks-chip-x">{`משימות לאירוע ${eventTitle}${root.loading ? '' : ` · ${tasks.filter((t) => !t.done).length}`}`}<Icon name="close" size={16} /></span></Chip>

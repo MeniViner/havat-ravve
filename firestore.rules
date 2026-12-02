@@ -341,10 +341,17 @@ service cloud.firestore {
   }
   // Volunteers can read event-linked projects and steps. Manager editing stays unchanged.
   match /projects/{pid} {
-   function projectShape(){return incoming().keys().hasOnly(['id','eventId','title','goal','deadline','deadlineText','short','members','memberUids','status','doneAt','createdBy','createdAt','updatedAt']) && str(incoming().get('eventId', ''), 80) && (incoming().get('eventId', '') == '' || existsAfter(/databases/$(database)/documents/events/$(incoming().eventId))) && incoming().get('id', pid) == pid && str(incoming().title, 120) && incoming().title.size() > 0 && str(incoming().get('goal', ''), 120) && str(incoming().get('deadline', ''), 10) && str(incoming().get('deadlineText', ''), 60) && str(incoming().get('short', ''), 40) && incoming().get('members', []) is list && incoming().get('members', []).size() <= 50 && incoming().get('memberUids', []) is list && incoming().get('memberUids', []).size() <= 50 && incoming().status in ['active','done'] && optIso('doneAt') && str(incoming().updatedAt, 40);}
-   allow read: if isManager() || (isStaff() && resource.data.eventId is string && resource.data.eventId != '');
+   function projectShape(){return incoming().keys().hasOnly(['id','eventId','title','goal','deadline','deadlineText','short','audience','members','memberUids','status','doneAt','createdBy','createdAt','updatedAt']) && incoming().get('audience', 'managers') in ['managers','team'] && str(incoming().get('eventId', ''), 80) && (incoming().get('eventId', '') == '' || existsAfter(/databases/$(database)/documents/events/$(incoming().eventId))) && incoming().get('id', pid) == pid && str(incoming().title, 120) && incoming().title.size() > 0 && str(incoming().get('goal', ''), 120) && str(incoming().get('deadline', ''), 10) && str(incoming().get('deadlineText', ''), 60) && str(incoming().get('short', ''), 40) && incoming().get('members', []) is list && incoming().get('members', []).size() <= 50 && incoming().get('memberUids', []) is list && incoming().get('memberUids', []).size() <= 50 && incoming().status in ['active','done'] && optIso('doneAt') && str(incoming().updatedAt, 40);}
+   // Volunteers read a project that is open to the team (audience 'team'; a missing field means managers only) or one linked to an event.
+   function teamOpen(){return resource.data.get('audience', 'managers') == 'team';}
+   // A volunteer's own write on an open project: joining it (members), finishing or reopening it (status), nothing else.
+   // Members only grow, by the volunteer alone.
+   function joinOk(){let before = resource.data.get('memberUids', []); let after = incoming().get('memberUids', []); let m0 = resource.data.get('members', []); let m1 = incoming().get('members', []);
+     return !changed().hasAny(['memberUids','members']) || (after.hasAll(before) && after.size() <= before.size() + 1 && (after.size() == before.size() || after.hasAny([uid()])) && m1[0:m0.size()] == m0 && m1.size() <= m0.size() + 1 && (m1.size() == m0.size() || (m1[m0.size()] is map && m1[m0.size()].uid == uid())));}
+   allow read: if isManager() || (isStaff() && ((resource.data.eventId is string && resource.data.eventId != '') || teamOpen()));
    allow create: if isManager() && projectShape() && incoming().status == 'active' && actorOk(incoming().createdBy) && str(incoming().createdAt, 40);
-   allow update: if isManager() && projectShape() && changed().hasOnly(['eventId','title','goal','deadline','deadlineText','short','members','memberUids','status','doneAt','updatedAt']);
+   allow update: if isManager() && projectShape() && changed().hasOnly(['eventId','title','goal','deadline','deadlineText','short','audience','members','memberUids','status','doneAt','updatedAt']);
+   allow update: if isStaff() && !isManager() && teamOpen() && projectShape() && changed().hasOnly(['members','memberUids','status','doneAt','updatedAt']) && joinOk();
    allow delete: if isOwner();
    match /steps/{sid} {
     function stepShape(){return incoming().keys().hasOnly(['id','projectId','n','title','assignee','due','note','done','doneBy','doneAt','parentId','updates','createdBy','createdAt','updatedAt']) && incoming().get('id', sid) == sid && incoming().projectId == pid && incoming().n is number && str(incoming().title, 200) && incoming().title.size() > 0 && str(incoming().get('note', ''), 1000) && str(incoming().get('due', ''), 10) && (incoming().get('assignee', null) == null || actorMap(incoming().assignee)) && (incoming().get('parentId', null) == null || str(incoming().parentId, 80)) && incoming().done is bool && incoming().get('updates', []) is list && incoming().get('updates', []).size() <= 300 && str(incoming().updatedAt, 40);}
@@ -352,9 +359,15 @@ service cloud.firestore {
     function doneOk(){return !changed().hasAny(['done','doneBy','doneAt']) || (incoming().done == true && resource.data.done == false && actorOk(incoming().doneBy) && isoTime(incoming().doneAt)) || (incoming().done == false && incoming().doneBy == null && incoming().doneAt == null);}
     // the P4 thread only grows, by one entry written by the poster
     function updatesOk(){let before = resource.data.get('updates', []); let after = incoming().updates; return !changed().hasAny(['updates']) || (after.size() == before.size() + 1 && (before.size() == 0 || after[0:before.size()] == before) && after[before.size()] is map && after[before.size()].keys().hasOnly(['by','at','text']) && actorOk(after[before.size()].by) && isoTime(after[before.size()].at) && str(after[before.size()].text, 500));}
-    allow read: if isManager() || (isStaff() && get(/databases/$(database)/documents/projects/$(pid)).data.get('eventId', '') != '');
+    function parentTeam(){return get(/databases/$(database)/documents/projects/$(pid)).data.get('audience', 'managers') == 'team';}
+    // A volunteer on an open project takes a free step, releases their own, marks one done, or reopens one they finished, and posts updates. Nothing else.
+    function volunteerStepOk(){return changed().hasOnly(['assignee','done','doneBy','doneAt','updates','updatedAt']) && doneOk() && updatesOk()
+      && (!changed().hasAny(['assignee']) || (incoming().assignee == null && resource.data.get('assignee', null) != null && resource.data.assignee.uid == uid()) || (resource.data.get('assignee', null) == null && incoming().assignee is map && incoming().assignee.uid == uid()))
+      && (!changed().hasAny(['done']) || incoming().done == true || (resource.data.get('doneBy', null) != null && resource.data.doneBy.uid == uid()));}
+    allow read: if isManager() || (isStaff() && (get(/databases/$(database)/documents/projects/$(pid)).data.get('eventId', '') != '' || parentTeam()));
     allow create: if isManager() && stepShape() && incoming().done == false && incoming().get('doneBy', null) == null && incoming().get('doneAt', null) == null && incoming().get('updates', []).size() == 0 && actorOk(incoming().createdBy) && str(incoming().createdAt, 40);
     allow update: if isManager() && stepShape() && changed().hasOnly(['n','title','assignee','due','note','done','doneBy','doneAt','updates','updatedAt']) && doneOk() && updatesOk();
+    allow update: if isStaff() && !isManager() && parentTeam() && stepShape() && volunteerStepOk();
     // managers delete open steps; the owner deletes any step (deleting a whole project takes its done steps too)
     allow delete: if isManager() && (resource.data.done == false || isOwner());
    }

@@ -23,10 +23,11 @@ function steps(pid: string, by: Actor, created: string, list: StepIn[]): Row[] {
 }
 
 const slice: Slice = (seed) => {
-  const { beni, eliya, noa, roi, dana } = A;
+  const { beni, eliya, noa, roi, dana, yoav } = A;
   put(seed, 'projects', [
     project('demo-p-festival', 'הכנות לפסטיבל הסתיו', beni, '2026-10-28', [beni, noa, eliya], { deadline: '2026-11-27', short: 'הכנות לפסטיבל' }),
     project('demo-p-irrigation', 'מערכת השקיה חדשה', beni, '2026-11-10', [beni, eliya], { deadlineText: 'סוף דצמבר' }),
+    project('demo-p-cleanup', 'סידור החצר לפני החג', noa, '2026-11-16', [noa, yoav], { deadline: '2026-11-30', audience: 'team' }),
     project('demo-p-permits', 'אישורים לעמותה', eliya, '2026-11-15', [eliya]),
     project('demo-p-fence', 'גדר חדשה לחממה', roi, '2026-09-01', [roi, beni], { status: 'done', deadline: '2026-10-01', doneAt: iso('2026-09-28', '16:00'), updatedAt: iso('2026-09-28', '16:00') }),
     project('demo-p-roshhashana', 'סדנת ראש השנה', noa, '2026-08-20', [noa, dana], { status: 'done', deadline: '2026-09-10', doneAt: iso('2026-09-10', '18:00'), updatedAt: iso('2026-09-10', '18:00') }),
@@ -51,6 +52,12 @@ const slice: Slice = (seed) => {
     { id: 'demo-ps-quotes', title: 'לקבל שלוש הצעות מחיר' },
     { id: 'demo-ps-budget', title: 'לאשר תקציב עם אליה', assignee: eliya },
     { id: 'demo-ps-install', title: 'להזמין ולהתקין', assignee: eliya },
+  ]));
+  put(seed, 'projects/demo-p-cleanup/steps', steps('demo-p-cleanup', noa, '2026-11-16', [
+    { id: 'demo-ps-cl-rake', title: 'לגרוף עלים בחצר הקדמית', doneBy: yoav, doneAt: '2026-11-17' },
+    { id: 'demo-ps-cl-bins', title: 'לסדר את פחי האשפה', assignee: yoav, due: '2026-11-24' },
+    { id: 'demo-ps-cl-lights', title: 'לתלות שרשרת אורות בכניסה' },
+    { id: 'demo-ps-cl-tables', title: 'להוציא שולחנות מהמחסן' },
   ]));
   put(seed, 'projects/demo-p-permits/steps', steps('demo-p-permits', eliya, '2026-11-15', [
     { id: 'demo-ps-registrar', title: 'לחדש אישור ניהול תקין' },

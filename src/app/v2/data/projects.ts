@@ -10,7 +10,7 @@ import type { Actor } from '../../types';
 import type { TeamCtx } from '../../ctx';
 import {
   sortSteps, stepNumber, shortTitle, nextN, splitNs, planSteps, parseDeadline, allDone,
-  type ProjectDoc, type StepDoc, type DraftStep,
+  type Audience, type ProjectDoc, type StepDoc, type DraftStep,
 } from '../screens/projects/logic';
 
 export type { ProjectDoc, StepDoc, DraftStep };
@@ -23,6 +23,11 @@ export const stepLink = (pid: string, sid: string) => `/projects/${pid}/steps/${
 /** Every project (the collection is small: a handful active, a few dozen done). Managers only: staff must not even ask. */
 export function useProjects(enabled: boolean) {
   return useList<ProjectDoc>(PROJECTS, {}, enabled);
+}
+/** The projects this person may see: every project for a manager, only the ones open to volunteers for everyone else
+ *  (the query itself says so: the rules refuse a list that could include a managers-only project). */
+export function useVisibleProjects(manager: boolean, enabled = true) {
+  return useList<ProjectDoc>(PROJECTS, manager ? {} : { where: [['audience', '==', 'team']] }, enabled);
 }
 export function useProject(pid: string, enabled = true) {
   return useDoc<ProjectDoc>(`${PROJECTS}/${pid}`, enabled && !!pid);
@@ -42,12 +47,12 @@ const SLOTS = 10;
 /** Steps assigned to me or done by me, across active projects (open ones first, by due date). Managers only.
  *  Hooks cannot loop over a changing list, so this listens to a fixed number of project slots (the active few). */
 export function useMySteps(ctx: Pick<TeamCtx, 'manager' | 'user'>): { items: MyStep[]; loading: boolean } {
-  const projects = useProjects(ctx.manager);
+  const projects = useVisibleProjects(ctx.manager);
   const active = useMemo(() => projects.items.filter((p) => p.status !== 'done').sort((a, b) => a.id.localeCompare(b.id)).slice(0, SLOTS), [projects.items]);
   const lists = Array.from({ length: SLOTS }, (_, i) => {
     const pid = active[i]?.id || '';
     // eslint-disable-next-line react-hooks/rules-of-hooks -- fixed count of calls, always in the same order
-    return useList<StepDoc>(stepsPath(pid || '_'), {}, ctx.manager && !!pid);
+    return useList<StepDoc>(stepsPath(pid || '_'), {}, !!pid);
   });
   const uid = ctx.user.uid;
   const loading = projects.loading || lists.some((l) => l.loading);
@@ -73,7 +78,7 @@ type Who = Pick<TeamCtx, 'actor'>;
 const memberPatch = (a: Actor) => ({ members: push(a), memberUids: push(a.uid) });
 
 /** P5 "יצירת הפרויקט": the project and its steps in one batch; people given a step get a notification. Returns the new id. */
-export async function createProject(ctx: Who, form: { title: string; deadline: string; steps: DraftStep[]; eventId?:string }): Promise<string> {
+export async function createProject(ctx: Who, form: { title: string; deadline: string; steps: DraftStep[]; eventId?:string; audience?: Audience }): Promise<string> {
   const at = nowIso(); const me = ctx.actor;
   const pid = newId(PROJECTS);
   const plan = planSteps(form.steps, []);
@@ -81,7 +86,7 @@ export async function createProject(ctx: Who, form: { title: string; deadline: s
   for (const s of plan.create) if (s.assignee && !members.some((m) => m.uid === s.assignee!.uid)) members.push(s.assignee);
   const project: ProjectDoc = {
     id: pid, ...(form.eventId ? {eventId:form.eventId} : {}), title: form.title.trim(), goal: form.title.trim(), ...parseDeadline(form.deadline),
-    members, memberUids: members.map((m) => m.uid), status: 'active', createdBy: me, createdAt: at, updatedAt: at, doneAt: null,
+    members, memberUids: members.map((m) => m.uid), status: 'active', ...(form.audience === 'team' ? { audience: 'team' as const } : {}), createdBy: me, createdAt: at, updatedAt: at, doneAt: null,
   } as ProjectDoc;
   if (!project.deadlineText) delete project.deadlineText;
   const col = stepsPath(pid);
@@ -103,7 +108,7 @@ const notifyAssigned = (by: Actor, p: Pick<ProjectDoc, 'id' | 'title'>, sid: str
 
 /** P5 in edit mode. Assignee changes are checked against the server copy: if someone took or released the step since the
  *  form opened, nothing is saved and ConflictError is thrown (X1). Cleared rows delete their (open) step. */
-export async function saveProject(ctx: Who, project: ProjectDoc, loaded: StepDoc[], form: { title: string; deadline: string; steps: DraftStep[] }) {
+export async function saveProject(ctx: Who, project: ProjectDoc, loaded: StepDoc[], form: { title: string; deadline: string; steps: DraftStep[]; audience?: Audience }) {
   const at = nowIso(); const me = ctx.actor;
   const plan = planSteps(form.steps, loaded);
   const col = stepsPath(project.id);
@@ -141,6 +146,7 @@ export async function saveProject(ctx: Who, project: ProjectDoc, loaded: StepDoc
     const fresh = joiners.filter((a, i) => !known.has(a.uid) && joiners.findIndex((b) => b.uid === a.uid) === i);
     tx.update(PROJECTS, project.id, {
       title: form.title.trim(), goal: form.title.trim(), deadline: dl.deadline, deadlineText: dl.deadlineText || '', updatedAt: at,
+      ...(form.audience && form.audience !== (project.audience || 'managers') ? { audience: form.audience } : {}),
       ...(fresh.length ? { members: push(...fresh), memberUids: push(...fresh.map((a) => a.uid)) } : {}),
     });
     const log = activityOp(me, 'project', project.id, 'edited', 'פרויקט');

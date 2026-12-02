@@ -622,6 +622,12 @@ try{
   await put('calendar/c-vol',cal('vol'));await put('calendar/c-dana',cal('dana'));
   await put('calendar/c-old',{ownerUid:'mgr',ownerName:'בדיקה',title:'פגישה',date:'2030-01-02',time:'10:00',kind:'manual',refId:'',createdAt:now});
   await put('calendar/visit_x',{ownerUid:'mgr',ownerName:'בדיקה',title:'סיור',date:'2030-01-02',time:'09:00',kind:'visit',refId:'x',createdAt:now});
+  // open to volunteers (audience 'team'): a free step, vol's own step, dana's step, a step vol finished, a step dana finished
+  await put('projects/pt',project({id:'pt',audience:'team'}));
+  await put('projects/pt/steps/ts1',step('ts1',{projectId:'pt'}));await put('projects/pt/steps/ts2',step('ts2',{projectId:'pt',assignee:A('vol')}));
+  await put('projects/pt/steps/ts3',step('ts3',{projectId:'pt',assignee:A('dana')}));await put('projects/pt/steps/ts4',step('ts4',{projectId:'pt',assignee:A('vol'),done:true,doneBy:A('vol'),doneAt:now}));
+  await put('projects/pt/steps/ts5',step('ts5',{projectId:'pt',assignee:A('dana'),done:true,doneBy:A('dana'),doneAt:now}));
+  await put('projects/pm',project({id:'pm',audience:'managers'}));await put('projects/pm/steps/ms1',step('ms1',{projectId:'pm'}));
   await put('projects/p1',project());await put('projects/p1/steps/s1',step('s1'));await put('projects/p1/steps/s2',step('s2',{done:true,doneBy:A('mgr'),doneAt:now}));
   await put('projects/p1/steps/s300',step('s300',{updates:Array.from({length:300},()=>({by:A('mgr'),at:now,text:'x'}))}));
   await put('broadcasts/b1',bc('b1'));
@@ -811,6 +817,48 @@ try{
  await v2no(deleteDoc(doc(mgr,'projects/p1/steps','s2')),'projects 9 delete a done step');
  await v2no(deleteDoc(doc(mgr,'projects','p2')),'projects 9 manager deletes a project');
  await v2ok(deleteDoc(doc(owner,'projects','p2')),'projects owner deletes a project');
+
+ // ---------------- project audience: managers only (default) or open to volunteers ----------------
+ const pvol=(db_,id,extra={})=>setDoc(doc(db_,'projects',id),project({id,...extra}));
+ await v2ok(getDoc(doc(vol,'projects','pt')),'audience: a volunteer reads a project open to them');
+ await v2ok(getDoc(doc(vol,'projects/pt/steps','ts1')),'audience: a volunteer reads a step of an open project');
+ await v2ok(getDocs(query(collection(vol,'projects'),where('audience','==','team'))),'audience: a volunteer lists the open projects');
+ await v2ok(getDocs(collection(vol,'projects/pt/steps')),'audience: a volunteer lists the steps of an open project');
+ await v2no(getDocs(collection(vol,'projects')),'audience: a volunteer cannot list every project');
+ await v2no(getDoc(doc(vol,'projects','pm')),'audience: a volunteer cannot read a managers-only project');
+ await v2no(getDoc(doc(vol,'projects/pm/steps','ms1')),'audience: a volunteer cannot read a step of a managers-only project');
+ await v2no(getDoc(doc(vol,'projects','p1')),'audience: a project with no audience field stays managers only');
+ for(const [who,db_] of [['vendor',raz],['helper',tamar],['guest',guest],['blocked',blk],['anon',anon]]) await v2no(getDoc(doc(db_,'projects','pt')),`audience: ${who} cannot read an open project`);
+ await v2ok(pvol(mgr,'pa',{audience:'team'}),'audience: a manager creates a project open to volunteers');
+ await v2no(pvol(mgr,'pb',{audience:'everyone'}),'audience: an unknown audience is refused');
+ await v2ok(updateDoc(doc(mgr,'projects','pm'),{audience:'team',updatedAt:now}),'audience: a manager opens a project to volunteers');
+ await v2ok(updateDoc(doc(mgr,'projects','pm'),{audience:'managers',updatedAt:now}),'audience: a manager closes it again');
+ await v2no(pvol(vol,'pv',{audience:'team',createdBy:A('vol')}),'audience: a volunteer cannot create a project');
+ await v2no(updateDoc(doc(vol,'projects','pt'),{audience:'managers',updatedAt:now}),'audience: a volunteer cannot change the audience');
+ await v2no(updateDoc(doc(vol,'projects','pt'),{title:'שם אחר',updatedAt:now}),'audience: a volunteer cannot edit the project');
+ await v2no(deleteDoc(doc(vol,'projects','pt')),'audience: a volunteer cannot delete the project');
+ // volunteers taking, releasing and finishing steps in an open project
+ await v2ok(updateDoc(doc(vol,'projects/pt/steps','ts1'),{assignee:A('vol'),updatedAt:now}),'audience: a volunteer takes a free step');
+ await v2ok(updateDoc(doc(vol,'projects','pt'),{members:arrayUnion(A('vol')),memberUids:arrayUnion('vol'),updatedAt:now}),'audience: the volunteer joins the project');
+ await v2no(updateDoc(doc(vol,'projects','pt'),{members:arrayUnion(A('dana')),memberUids:arrayUnion('dana'),updatedAt:now}),'audience: a volunteer cannot add someone else as a member');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts3'),{assignee:A('vol'),updatedAt:now}),'audience: a volunteer cannot take a step that is someone else\'s');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts3'),{assignee:null,updatedAt:now}),'audience: a volunteer cannot release someone else\'s step');
+ await v2no(updateDoc(doc(vol,'projects/pm/steps','ms1'),{assignee:A('vol'),updatedAt:now}),'audience: a volunteer cannot take a step of a managers-only project');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts1'),{assignee:A('dana'),updatedAt:now}),'audience: a volunteer cannot give a step to someone else');
+ await v2ok(updateDoc(doc(vol,'projects/pt/steps','ts1'),{assignee:null,updatedAt:now}),'audience: a volunteer releases their own step');
+ await v2ok(updateDoc(doc(vol,'projects/pt/steps','ts2'),{done:true,doneBy:A('vol'),doneAt:now,updatedAt:now}),'audience: a volunteer marks a step done');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts3'),{done:true,doneBy:A('noa'),doneAt:now,updatedAt:now}),'audience: done cannot be stamped as someone else');
+ await v2ok(updateDoc(doc(vol,'projects','pt'),{status:'done',doneAt:now,updatedAt:now}),'audience: the last step closes the project');
+ await v2ok(updateDoc(doc(vol,'projects/pt/steps','ts4'),{done:false,doneBy:null,doneAt:null,updatedAt:now}),'audience: a volunteer reopens a step they finished');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts5'),{done:false,doneBy:null,doneAt:null,updatedAt:now}),'audience: a volunteer cannot reopen a step someone else finished');
+ await v2ok(updateDoc(doc(vol,'projects','pt'),{status:'active',doneAt:null,updatedAt:now}),'audience: the project is reopened with it');
+ await v2ok(updateDoc(doc(vol,'projects/pt/steps','ts4'),{updates:arrayUnion({by:A('vol'),at:now,text:'עשיתי'}),updatedAt:now}),'audience: a volunteer posts an update');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts4'),{updates:arrayUnion({by:A('dana'),at:now,text:'בשם דנה'}),updatedAt:now}),'audience: an update cannot be posted as someone else');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts4'),{title:'אחר',updatedAt:now}),'audience: a volunteer cannot edit a step\'s text');
+ await v2no(updateDoc(doc(vol,'projects/pt/steps','ts4'),{due:'2030-01-01',updatedAt:now}),'audience: a volunteer cannot change a step\'s date');
+ await v2no(setDoc(doc(vol,'projects/pt/steps','tsx'),step('tsx',{projectId:'pt'})),'audience: a volunteer cannot add a step');
+ await v2no(deleteDoc(doc(vol,'projects/pt/steps','ts1')),'audience: a volunteer cannot delete a step');
+ await v2ok(updateDoc(doc(mgr,'projects/pt/steps','ts3'),{assignee:A('mgr'),updatedAt:now}),'audience: a manager still edits steps of an open project');
  // ---------------- users: system fields (system.md 1-13) and push (broadcast.md 24-28) ----------------
  const photo100k='data:image/jpeg;base64,'+'A'.repeat(100000);
  await v2ok(updateDoc(doc(vol,'users','vol'),{photo:photo100k,photoSource:'custom',updatedAt:now}),'system 1 own photo of 100k');
