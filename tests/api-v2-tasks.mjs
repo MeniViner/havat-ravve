@@ -553,6 +553,8 @@ try {
   let projectId;
   {
     check((await w(RONIT, 'projects.create', { title: 'x' })).status === 403 && (await w(RONIT, 'projects.update', { projectId: 'nope', title: 'x' })).status === 403, 'staff: cannot create or edit projects');
+    // the per-key limit is 240 requests a minute and this file sends about that many: start a fresh window
+    await new Promise((res) => setTimeout(res, 61_000));
     // audience: managers-only by default; a volunteer sees and works only in a project opened to them
     {
       const hidden = await w(MGR, 'projects.create', { title: 'פנימי', steps: JSON.stringify([{ title: 'א' }]) });
