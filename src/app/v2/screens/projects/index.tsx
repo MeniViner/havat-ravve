@@ -75,7 +75,7 @@ export function ProjectsBlock({ ctx, spaced }: { ctx: V2Ctx; spaced?: boolean })
   return (
     <>
       <div className={`projects-blockhead${spaced ? ' projects-blockhead--spaced' : ''}`}>
-        <h2 className="projects-blockhead__title">פרויקטים<ManagersTag /></h2>
+        <h2 className="projects-blockhead__title"><a className="projects-blockhead__titlelink" {...to('/projects')}>פרויקטים<ManagersTag /></a></h2>
         <a className="projects-blockhead__all" {...to('/projects')}><span>{active.length ? <>הכל · <span className="k-num">{active.length}</span></> : 'הכל'}</span></a>
       </div>
       {shown.map((p) => <ProjectCard key={p.id} project={p} variant="block" />)}
