@@ -1,7 +1,7 @@
 // Tasks and shopping actions of the redesigned app (v2) that the older catalog lacked: take / release, photos, a shopping item
 // for a task, "not on the shelf", and the shopping trip. Each one writes what its function in src/app/v2/data/tasks.ts or
 // src/app/v2/data/shopping.ts writes (fields, activity, notifications), in one transaction with the idempotency record.
-import { galleryLinks, galleryPhotos, replaceGalleryMain } from '../../../shared/photo-gallery';
+import { galleryLinks, galleryPhotos, replaceGalleryMain, taskPhotoBudget } from '../../../shared/photo-gallery';
 import { ApiError, invalid } from '../http';
 import type { Param } from '../catalog';
 import type { Doc, Write } from '../firestore';
@@ -68,6 +68,7 @@ def('tasks.setPhoto', 'tasks:complete', 'תמונה למשימה (מה צריך 
   fresh(t, c.input.ifUpdatedAt);
   const photo = storedPhoto('photo', c.input.photo, true);
   const patch = Array.isArray(t.data.photos) ? replaceGalleryMain(t.data, photo) : { photo };
+  if (!taskPhotoBudget({ ...t.data, ...patch })) throw invalid('photo', 'task gallery image budget exceeded');
   return {
     writes: [c.fs.patch('tasks', t.id, { ...patch, updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
     refs: [{ col: 'tasks', id: t.id, expected: { hasPhoto: !!patch.photo, ...('photos' in patch ? { photoUrls: galleryLinks(patch) } : {}) } }],
@@ -82,6 +83,7 @@ def('tasks.addPhoto', 'tasks:complete', 'עוד תמונה למשימה (עד 6;
   const cur = galleryPhotos(t.data);
   if (!cur.includes(photo) && cur.length >= 6) throw invalid('photo', 'a task holds up to 6 photos');
   const photos = [...new Set([...cur, photo])].slice(0, 6);
+  if (!taskPhotoBudget({ ...t.data, photos, photo: t.data.photo || photos[0] })) throw invalid('photo', 'task gallery image budget exceeded');
   return {
     writes: [c.fs.patch('tasks', t.id, { photos, ...(t.data.photo ? {} : { photo: photos[0] }), updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime), activity(c.fs, c.me, taskKind(t.data), t.id, 'photo', short(titleOf(t)))],
     refs: [{ col: 'tasks', id: t.id, expected: { photoUrls: galleryLinks({ photo: t.data.photo || photos[0], photos }) } }],
@@ -94,6 +96,7 @@ def('tasks.setMainPhoto', 'tasks:complete', 'בחירת התמונה הראשי�
   fresh(t, c.input.ifUpdatedAt);
   const photo = storedPhoto('photo', c.input.photo);
   const cur = galleryPhotos(t.data);
+  if (!taskPhotoBudget({ ...t.data, photo, photos: cur })) throw invalid('photo', 'task gallery image budget exceeded');
   if (!cur.includes(photo)) throw invalid('photo', 'that photo is not one of the task\'s photos (see photoUrls)');
   return {
     writes: [c.fs.patch('tasks', t.id, { photo, photos: cur, updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime)],
@@ -106,6 +109,7 @@ def('tasks.setDonePhoto', 'tasks:complete', 'תמונת ביצוע למשימה 
   const t = await visibleTask(c, c.input.taskId);
   fresh(t, c.input.ifUpdatedAt);
   const donePhoto = storedPhoto('donePhoto', c.input.donePhoto, true);
+  if (!taskPhotoBudget({ ...t.data, donePhoto })) throw invalid('donePhoto', 'task gallery image budget exceeded');
   const patch: Record<string, unknown> = { donePhoto, updatedAt: nextUpdatedAt(t.data.updatedAt) };
   if (c.input.note !== null && c.input.note !== undefined) patch.doneNote = String(c.input.note).slice(0, 2000);
   return {

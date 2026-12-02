@@ -1,10 +1,10 @@
-import { galleryPhotos, replaceGalleryMain } from '../../shared/photo-gallery';
+import { galleryPhotos, taskPhotoBudget } from '../../shared/photo-gallery';
 // Auth, profiles, people, tasks, recurring templates, shopping and places.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, runTransaction } from 'firebase/firestore';
 import { db, readyAuth, ownerEmail, nowIso, todayKey, hoursAgoIso, isGoogleUser, type Session } from './firebase';
-import { useList, useDoc, write, newId, transact, ConflictError } from './db';
+import { useList, useDoc, write, newId, pull, ConflictError } from './db';
 import { checkDemoSession, useDemo, getDemo, PERSONA_UID, NEW_DEMO_SESSION, demoDoc, demoOnly } from './demo/store';
 import { logActivity, taskKind, reclassifyTaskActivity, sweepAgain } from './activity';
 import type { Profile, Task, Template, ShoppingItem, Place, RoleInvite, Actor, Role, Status, ShoppingCategory, TaskLocation } from './types';
@@ -174,13 +174,10 @@ export async function addTask(actor: Actor, data: NewTask) {
 }
 export async function editTask(actor: Actor, task: Task, data: Partial<NewTask>) {
   const { photo, ...fields } = data;
-  if (photo !== undefined && photo !== (task.photo || '')) {
-    await transact(async (tx) => {
-      const current = await tx.get<Task>('tasks', task.id);
-      if (!current || (current.photo || '') !== (task.photo || '')) throw new ConflictError('התמונה הראשית השתנתה. פתחו את העריכה מחדש');
-      const patch = galleryPhotos(current).length > 1 || current.photos ? replaceGalleryMain(current, photo) : { photo };
-      tx.update('tasks', task.id, { ...fields, ...patch, updatedAt: nowIso() });
-    }, { serverOnly: true });
+  const previous = galleryPhotos(task)[0] || '';
+  if (photo !== undefined && photo !== previous) {
+    if (!taskPhotoBudget({ ...task, photo, photos: (task.photos || []).filter((p) => p !== previous) })) throw new ConflictError('אין מספיק מקום לתמונה הראשית');
+    await write.update('tasks', task.id, { ...fields, photo, ...(task.photos && previous ? { photos: pull(previous) } : {}), updatedAt: nowIso() });
   } else {
     await write.update('tasks', task.id, { ...fields, updatedAt: nowIso() });
   }

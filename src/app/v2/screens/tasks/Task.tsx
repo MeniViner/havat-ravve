@@ -54,7 +54,7 @@ export function TaskScreen({ ctx, params }: ScreenProps) {
   const shop = useShoppingDoc(t?.shoppingId || '');
   const here = useTasksAt(t?.location?.placeId || '', ctx.manager);
   const a = useTaskActions(); const fail = useFail(); const toast = useToast(); const external = useExternal();
-  const photo = usePhotoPicker((p) => { if (t) addTaskPhoto(ctx.actor, t, p).then(() => toast.show({ text: 'התמונה נוספה למשימה' })).catch(fail); });
+  const photo = usePhotoPicker((p) => { if (t) addTaskPhoto(ctx.actor, t, p).then(() => toast.show({ text: 'התמונה נוספה למשימה' })).catch(fail); }, 'task', 80_000);
   const [viewing, setViewing] = useState<string | null>(null);
   // after done (old T3): add or replace the photo of what was done, add or edit the note
   const donePhoto = usePhotoPicker((p) => { if (t) setDoneDetails(ctx.actor, t, { donePhoto: p }).then(() => toast.show({ text: 'התמונה נשמרה' })).catch(fail); });

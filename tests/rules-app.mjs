@@ -173,6 +173,38 @@ try{
  await assertSucceeds(updateDoc(legacyShopItem,{photo:'',updatedAt:now}));
  await assertFails(updateDoc(legacyShopItem,{photo:'data:image/svg+xml,<svg/>',updatedAt:now}));
  await assertFails(updateDoc(legacyShopItem,{photo:'data:image/jpeg;base64,'+'A'.repeat(400000),updatedAt:now}));
+ // Mixed legacy inline / stored photos stay valid. Two clients can append against a legacy primary.
+ const gallery1=doc(vol,'shopping','gallery1'), gallery2=doc(beni,'shopping','gallery1');
+ const stored='https://havat-ravve-api.meniviner.workers.dev/v1/files/shopping/vol/'+ 'a'.repeat(32)+'.webp';
+ const inline='data:image/jpeg;base64,BBBB';
+ await assertSucceeds(setDoc(gallery1,item('vol',{photo})));
+ await Promise.all([
+   assertSucceeds(updateDoc(gallery1,{photos:arrayUnion(stored),updatedAt:now})),
+   assertSucceeds(updateDoc(gallery2,{photos:arrayUnion(inline),updatedAt:now})),
+ ]);
+ let gallery=(await getDoc(gallery1)).data();
+ assert.equal(gallery.photo,photo);
+ assert.deepEqual(new Set(gallery.photos),new Set([stored,inline]));
+ // Selecting the stored image preserves the legacy primary without replacing anyone's additions.
+ await assertSucceeds(updateDoc(gallery1,{photo:stored,photos:arrayUnion(photo),updatedAt:now}));
+ gallery=(await getDoc(gallery1)).data();
+ assert.equal(gallery.photo,stored);
+ assert.deepEqual(new Set(gallery.photos),new Set([stored,inline,photo]));
+ const extras=['CCCC','DDDD','EEEE','FFFF'].map(base=>'data:image/webp;base64,'+base);
+ await assertSucceeds(updateDoc(gallery1,{photos:arrayUnion(...extras.slice(0,3)),updatedAt:now}));
+ await assertFails(updateDoc(gallery2,{photos:arrayUnion(extras[3]),updatedAt:now}));
+ assert.equal((await getDoc(gallery1)).data().photos.length,6);
+ // Six gallery entries plus a separate legacy primary would also exceed the six-photo cap.
+ await assertFails(setDoc(doc(vol,'shopping','gallery2'),item('vol',{photo,photos:[stored,inline,...extras]})));
+ await assertFails(setDoc(doc(vol,'shopping','gallery3'),item('vol',{photos:[stored,42]})));
+ await assertFails(setDoc(doc(vol,'shopping','gallery4'),item('vol',{photos:[stored,'https://example.com/image.webp']})));
+ await assertFails(setDoc(doc(vol,'shopping','gallery5'),item('vol',{photos:[stored,'']})));
+ // Existing malformed gallery records do not block unrelated edits, but cannot accept another invalid gallery write.
+ const legacyGallery=doc(vol,'shopping','legacy-gallery');
+ await env.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'shopping','legacy-gallery'),item('vol',{photo,photos:[42]})));
+ await assertSucceeds(updateDoc(legacyGallery,{note:'עדיין ניתן לערוך',updatedAt:now}));
+ await assertFails(updateDoc(legacyGallery,{photos:arrayUnion(stored),updatedAt:now}));
+ await assertSucceeds(updateDoc(legacyGallery,{photos:[stored],updatedAt:now}));
  await assertFails(getDocs(collection(stranger,'shopping')));
  const s1=(await getDoc(doc(vol,'shopping','s1'))).data();
  await assertFails(setDoc(doc(guest,'shopping','s1'),{...s1,bought:true,boughtBy:actor('vol'),boughtAt:now,expireAt:now,updatedAt:now})); // wrong actor
@@ -673,6 +705,21 @@ try{
  await v2no(updateDoc(doc(vol,'tasks','t-noa'),{photos:[5],updatedAt:now}),'task photos: not a string');
  await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{photo:jpeg,updatedAt:now}),'task photos: set another as the main one');
  await v2ok(setDoc(doc(vol,'tasks','t-new-ph'),task('vol',{photo:webp,photos:[webp]})),'task photos: create with a list');
+ const taskOffline = doc(vol, 'tasks', 't-photo-offline');
+ await setDoc(taskOffline, task('vol'));
+ await getDoc(taskOffline);
+ await disableNetwork(vol);
+ const queuedTaskPhoto = updateDoc(taskOffline, {photos:arrayUnion(webp),updatedAt:now});
+ await new Promise(resolve=>setTimeout(resolve,40));
+ assert.deepEqual((await getDocFromCache(taskOffline)).data().photos,[webp]);
+ await updateDoc(doc(mgr,'tasks','t-photo-offline'), {photos:arrayUnion(jpeg),updatedAt:now});
+ await enableNetwork(vol);
+ await v2ok(queuedTaskPhoto,'task photos: offline capture synchronizes');
+ assert.deepEqual(new Set((await getDoc(taskOffline)).data().photos),new Set([webp,jpeg]));
+ const big = 'data:image/webp;base64,' + 'A'.repeat(360000);
+ await setDoc(doc(vol,'tasks','t-photo-budget'),task('vol',{photo:big}));
+ await v2ok(updateDoc(doc(vol,'tasks','t-photo-budget'),{donePhoto:big,updatedAt:now}),'task photos: older large main and completion photos remain valid');
+ await v2no(updateDoc(doc(vol,'tasks','t-photo-budget'),{photos:[big],updatedAt:now}),'task photos: combined document budget refuses a duplicated large image');
  await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{shoppingId:'abc',updatedAt:now}),'tasks 4 staff links a shopping item');
  await v2no(updateDoc(doc(vol,'tasks','t-noa'),{title:'אחר',updatedAt:now}),'tasks 5 staff edits the title');
  await v2ok(updateDoc(doc(mgr,'tasks','t-noa'),{assignee:A('dana'),takenAt:now,updatedAt:now}),'tasks 6 manager assigns');

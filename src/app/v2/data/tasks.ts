@@ -1,16 +1,16 @@
-import { galleryPhotos } from '../../../../shared/photo-gallery';
+import { galleryPhotos, taskPhotoBudget } from '../../../../shared/photo-gallery';
 // Tasks area (v2): pure helpers (tested in tests/v2-tasks.mjs), data hooks and actions for tasks, places, recurring templates,
 // the shared add form (tasks and shopping items) and the day summary. Everything goes through db.ts: the same code runs on the
 // demo sandbox and on Firestore, and every write is applied locally at once (offline first). Take / release / assign use
 // transact(); a ConflictError is shown by the screen as X1.
 import { useMemo } from 'react';
 import { useTeamCalendarRange } from './teamCalendar';
-import { useList, useDoc, write, newId, transact, ConflictError, isConflict } from '../../db';
+import { useList, useDoc, write, newId, push, transact, ConflictError, isConflict } from '../../db';
 import { deferDelete, isHidden, useHiddenVersion } from '../../defer';
 import { nowIso, nowMs, todayKey, dateKeyOf } from '../../clock';
 import { activityOp, logActivity, taskKind } from '../../activity';
 import { addTask, editTask, editShopping, type NewTask } from '../../store';
-import { addShopItem, setItemPhoto } from './shopping';
+import { addShopItem, photosOf, setItemPhoto } from './shopping';
 import { notify } from './notify';
 import { byPriority } from '../../taskOrder';
 import { firstName, hhmm, dayName, ddmm, daysFromToday } from '../format';
@@ -529,27 +529,21 @@ export async function setDoneDetails(actor: Actor, t: Task, data: { donePhoto?: 
 }
 /** All of a task's photos, main first: `photo` stays the main one; `photos` holds the full set (older tasks carry only `photo`). */
 export const taskPhotosOf = galleryPhotos;
-/** Adds one more photo against the current stored task; never overwrite an unseen addition. */
+/** Array union retains offline captures and concurrent additions. */
 export async function addTaskPhoto(actor: Actor, t: Task, photo: string) {
-  const changed = await transact(async (tx) => {
-    const current = await tx.get<Task>('tasks', t.id);
-    if (!current) throw new ConflictError('המשימה כבר לא קיימת');
-    const photos = taskPhotosOf(current);
-    if (photos.includes(photo)) return false;
-    if (photos.length >= 6) throw new ConflictError('אפשר לשמור עד 6 תמונות במשימה');
-    photos.push(photo);
-    tx.update('tasks', t.id, { photo: photos[0], photos, updatedAt: nowIso() });
-    return true;
-  }, { serverOnly: true });
-  if (changed) logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
+  const photos = taskPhotosOf(t);
+  if (photos.includes(photo)) return;
+  if (photos.length >= 6) throw new ConflictError('אפשר לשמור עד 6 תמונות במשימה');
+  if (!taskPhotoBudget({ ...t, photos: [...(t.photos || []), photo] })) throw new ConflictError('אין מקום לתמונה נוספת במשימה. נסו להשתמש בתמונה קטנה יותר');
+  await write.update('tasks', t.id, { photos: push(photo), updatedAt: nowIso() });
+  logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
 }
-/** Choose the main photo without rewriting the other gallery entries. */
 export async function setMainTaskPhoto(_actor: Actor, t: Task, photo: string) {
-  await transact(async (tx) => {
-    const current = await tx.get<Task>('tasks', t.id);
-    if (!current || !taskPhotosOf(current).includes(photo)) throw new ConflictError('התמונה כבר לא קיימת במשימה');
-    tx.update('tasks', t.id, { photo, photos: taskPhotosOf(current), updatedAt: nowIso() });
-  }, { serverOnly: true });
+  if (!taskPhotosOf(t).includes(photo)) throw new ConflictError('התמונה כבר לא קיימת במשימה');
+  const previous = t.photo;
+  const preserve = previous && !t.photos?.includes(previous);
+  if (!taskPhotoBudget({ ...t, photo, photos: [...(t.photos || []), ...(preserve ? [previous] : [])] })) throw new ConflictError('אין מספיק מקום לתמונה הראשית');
+  await write.update('tasks', t.id, { photo, ...(preserve ? { photos: push(previous) } : {}), updatedAt: nowIso() });
 }
 /** X1 for a take that came second: "לא נשמר. נועה לקחה את המשימה לפני רגע". `by` lets the screen re-word it with the profile. */
 export const takenText = (by: Actor, profileOf?: ProfileOf) => `לא נשמר. ${firstName(by.name)} ${gwA(by, 'לקח', 'לקחה', profileOf)} את המשימה לפני רגע`;
@@ -658,7 +652,7 @@ export async function createShopping(actor: Actor, data: ShopInput, team: Profil
 export async function updateShopping(actor: Actor, item: ShoppingItem, data: ShopInput) {
   const { photo, ...rest } = data;
   await editShopping(actor, item, { ...rest, title: rest.title.trim(), qty: rest.qty.trim(), note: rest.note.trim(), link: fixLink(rest.link) });
-  if (photo !== undefined && photo !== (item.photo || '')) await setItemPhoto(actor, item, photo);
+  if (photo !== undefined && photo !== (photosOf(item)[0] || '')) await setItemPhoto(actor, item, photo);
 }
 
 // ---------- recurring templates (L1, L2) ----------

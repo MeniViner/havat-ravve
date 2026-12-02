@@ -15,3 +15,8 @@ export function replaceGalleryMain(d: { photo?: unknown; photos?: unknown }, pho
   const photos = [...new Set([...(photo ? [photo] : []), ...all.slice(1)])].slice(0, 6);
   return { photo: photos[0] || '', photos };
 }
+
+// All accepted photo strings are ASCII; leave headroom for task notes/metadata and Firestore encoding.
+export function taskPhotoBudget(d: { photo?: unknown; photos?: unknown; donePhoto?: unknown }): boolean {
+  return [d.photo, d.donePhoto, ...strings(d.photos)].reduce<number>((n, p) => n + (typeof p === 'string' ? p.length : 0), 0) <= 850_000;
+}
