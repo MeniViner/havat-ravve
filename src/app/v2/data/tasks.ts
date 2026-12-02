@@ -526,6 +526,21 @@ export async function setDoneDetails(actor: Actor, t: Task, data: { donePhoto?: 
   await write.update('tasks', t.id, patch);
   logActivity(actor, taskKind(t), t.id, data.donePhoto !== undefined ? 'photo' : 'note', `${short(t.title)}${patch.doneNote ? ': ' + patch.doneNote : ''}`);
 }
+/** All of a task's photos, main first: `photo` stays the main one; `photos` holds the full set (older tasks carry only `photo`). */
+export const taskPhotosOf = (t: Pick<Task, 'photo' | 'photos'>): string[] => {
+  const all = [...new Set([...(t.photo ? [t.photo] : []), ...(t.photos ?? [])])];
+  return all.slice(0, 6);
+};
+/** Adds one more photo (up to 6). The first photo also becomes the main one. */
+export async function addTaskPhoto(actor: Actor, t: Task, photo: string) {
+  const photos = [...new Set([...taskPhotosOf(t), photo])].slice(0, 6);
+  await write.update('tasks', t.id, { photos, ...(t.photo ? {} : { photo }), updatedAt: nowIso() });
+  logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
+}
+/** Chooses which of the task's photos is the main one. */
+export async function setMainTaskPhoto(actor: Actor, t: Task, photo: string) {
+  await write.update('tasks', t.id, { photo, photos: taskPhotosOf(t), updatedAt: nowIso() });
+}
 export async function setTaskPhoto(actor: Actor, t: Task, photo: string) {
   await write.update('tasks', t.id, { photo, updatedAt: nowIso() });
   logActivity(actor, taskKind(t), t.id, 'photo', short(t.title));
@@ -599,6 +614,11 @@ export async function createTask(actor: Actor, data: TaskInput) {
   return id;
 }
 export async function updateTask(actor: Actor, t: Task, data: Partial<TaskInput>) {
+  // the form's single photo is the main one: replacing or removing it keeps the other photos
+  if (data.photo !== undefined && data.photo !== (t.photo || '')) {
+    const rest = taskPhotosOf(t).filter((p) => p !== t.photo);
+    data = { ...data, photos: (data.photo ? [data.photo, ...rest] : rest).slice(0, 6) } as Partial<TaskInput>;
+  }
   await editTask(actor, t, data);
   if (data.assignee && data.assignee.uid !== t.assignee?.uid) await notify([data.assignee.uid], { kind: 'task', title: `משימה חדשה: ${short(data.title || t.title)}`, sub: `${firstName(actor.name)} ${gwA(actor, "העביר", "העבירה")} אליך`, link: `/tasks/${t.id}`, refId: t.id, by: actor }).catch(() => {});
 }

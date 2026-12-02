@@ -594,6 +594,7 @@ try{
  const P=(uid,role,extra={})=>profile(uid,uid==='owner'?'meniviner@gmail.com':uid+'@example.com',role,'active',extra);
  const A=(uid)=>actor(uid);
  const webp='data:image/webp;base64,AAAA', jpeg='data:image/jpeg;base64,AAAA';
+ const r2t=(kind,ext='jpg')=>`https://havat-ravve-api.meniviner.workers.dev/v1/files/${kind}/vol/${'Ab_-'.repeat(8)}.${ext}`;
  const ev=(extra={})=>({title:'פסטיבל',description:'',image:'',location:'',start:'2030-01-01T18:00:00.000Z',end:'2030-01-01T22:00:00.000Z',price:50,maxPerOrder:5,capacity:0,open:true,published:true,questions:[],createdBy:A('mgr'),createdAt:now,updatedAt:now,...extra});
  const tk=(id,extra={})=>({eventId:'ev-day',eventTitle:'פסטיבל',orderId:'o-'+id,index:1,total:1,ownerUid:'guest',ownerName:'אורח',ownerPhone:'0500000000',holderName:'',secret:'s-'+id,price:50,paymentStatus:'pending',status:'valid',scans:[],entries:0,answers:{},createdAt:now,updatedAt:now,...extra});
  const tb=(extra={})=>({eventId:'ev-day',eventTitle:'פסטיבל',guestUid:'guest',guestName:'אורח',guestPhone:'',ticketId:'',items:[],total:0,status:'open',createdBy:A('vol'),createdAt:now,updatedAt:now,...extra});
@@ -656,6 +657,16 @@ try{
  await v2ok(updateDoc(doc(vol,'tasks','t-free'),{assignee:A('vol'),takenAt:now,updatedAt:now}),'tasks 1 staff takes a free task');
  await v2no(updateDoc(doc(vol,'tasks','t-noa'),{assignee:A('vol'),takenAt:now,updatedAt:now}),'tasks 2 staff takes a task that is on Noa (hardening)');
  await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{photo:webp,updatedAt:now}),'tasks 3 staff adds a before photo');
+ // photos on tasks (up to 6, the main one stays in `photo`)
+ await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{photo:webp,photos:[webp,jpeg],updatedAt:now}),'task photos: staff adds a second photo');
+ await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{photos:[webp,jpeg,r2t('task','webp'),webp+'1',webp+'2',webp+'3'],updatedAt:now}),'task photos: six photos');
+ await v2no(updateDoc(doc(vol,'tasks','t-noa'),{photos:[webp,jpeg,webp+'1',webp+'2',webp+'3',webp+'4',webp+'5'],updatedAt:now}),'task photos: seven photos');
+ await v2no(updateDoc(doc(vol,'tasks','t-noa'),{photos:['http://evil.example/x.jpg'],updatedAt:now}),'task photos: a link that is not a stored photo');
+ await v2no(updateDoc(doc(vol,'tasks','t-noa'),{photos:[webp,'data:image/svg+xml,<svg/>'],updatedAt:now}),'task photos: svg in the list');
+ await v2no(updateDoc(doc(vol,'tasks','t-noa'),{photos:'x',updatedAt:now}),'task photos: not a list');
+ await v2no(updateDoc(doc(vol,'tasks','t-noa'),{photos:[5],updatedAt:now}),'task photos: not a string');
+ await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{photo:jpeg,updatedAt:now}),'task photos: set another as the main one');
+ await v2ok(setDoc(doc(vol,'tasks','t-new-ph'),task('vol',{photo:webp,photos:[webp]})),'task photos: create with a list');
  await v2ok(updateDoc(doc(vol,'tasks','t-noa'),{shoppingId:'abc',updatedAt:now}),'tasks 4 staff links a shopping item');
  await v2no(updateDoc(doc(vol,'tasks','t-noa'),{title:'אחר',updatedAt:now}),'tasks 5 staff edits the title');
  await v2ok(updateDoc(doc(mgr,'tasks','t-noa'),{assignee:A('dana'),takenAt:now,updatedAt:now}),'tasks 6 manager assigns');
