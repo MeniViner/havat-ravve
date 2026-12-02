@@ -274,7 +274,27 @@ service cloud.firestore {
    }
    function joinedInBatch(){return google() && incoming().kind == 'user' && incoming().action == 'joined'
      && existsAfter(userPath()) && getAfter(userPath()).data.status == 'active';}
-   allow create: if (signed() || joinedInBatch()) && incoming().keys().hasOnly(['kind','refId','action','text','by','at','subjectUid','eventId']) && incoming().kind in ['task','task_private','shopping','event','ticket','tab','place','visit','donation','user','settings','project','message','calendar','calendar_private','inbox'] && (!(incoming().kind in ['project','message','calendar_private','inbox']) || isManager()) && (incoming().kind != 'calendar' || isStaff()) && str(incoming().refId, 80) && str(incoming().action, 40) && str(incoming().text, 500) && actorOk(incoming().by) && str(incoming().at, 40) && str(incoming().subjectUid, 60) && str(incoming().eventId, 60)
+   function projectStepActivity(){
+    let row = incoming();
+    let project = /databases/$(database)/documents/projects/$(row.refId);
+    let step = /databases/$(database)/documents/projects/$(row.refId)/steps/$(row.projectStepId);
+    let before = get(step).data;
+    let after = getAfter(step).data;
+    let oldAssignee = before.get('assignee', null);
+    let newAssignee = after.get('assignee', null);
+    let oldUpdates = before.get('updates', []);
+    let newUpdates = after.get('updates', []);
+    return get(project).data.get('audience', 'managers') == 'team'
+      && row.subjectUid == '' && row.eventId == '' && isoTime(row.at) && after.updatedAt == row.at
+      && ((row.text == 'צעד בפרויקט' && (
+        (row.action == 'assigned' && !before.done && !after.done && oldAssignee == null && actorOk(newAssignee)) ||
+        (row.action == 'released' && !before.done && !after.done && actorOk(oldAssignee) && newAssignee == null) ||
+        (row.action == 'done' && !before.done && after.done && actorOk(after.doneBy) && after.doneAt == row.at) ||
+        (row.action == 'undone' && before.done && !after.done && actorOk(before.doneBy))
+      )) || (row.action == 'edited' && row.text == 'עדכון לצעד בפרויקט' &&
+        newUpdates.size() == oldUpdates.size() + 1 && actorOk(newUpdates[oldUpdates.size()].by) && newUpdates[oldUpdates.size()].at == row.at));
+   }
+   allow create: if (signed() || joinedInBatch()) && incoming().keys().hasOnly(['kind','refId','action','text','by','at','subjectUid','eventId','projectStepId']) && incoming().kind in ['task','task_private','shopping','event','ticket','tab','place','visit','donation','user','settings','project','message','calendar','calendar_private','inbox'] && (!(incoming().kind in ['message','calendar_private','inbox']) || isManager()) && (!('projectStepId' in incoming()) || (incoming().kind == 'project' && str(incoming().projectStepId, 80) && incoming().projectStepId.matches('[A-Za-z0-9_-]{1,80}'))) && (incoming().kind != 'project' || isManager() || (isStaff() && 'projectStepId' in incoming() && str(incoming().refId, 80) && incoming().refId.matches('[A-Za-z0-9_-]{1,80}') && projectStepActivity())) && (incoming().kind != 'calendar' || isStaff()) && str(incoming().refId, 80) && str(incoming().action, 40) && str(incoming().text, 500) && actorOk(incoming().by) && str(incoming().at, 40) && str(incoming().subjectUid, 60) && str(incoming().eventId, 60)
      && (!helperInviteCode(id) || !exists(vendorInvitePath(id)) || helperRemovalLog());
    // the one change ever allowed: a manager moves a task's history between the open and the managers-only kind when the task changes visibility
    allow update: if isManager() && changed().hasOnly(['kind']) && resource.data.kind in ['task','task_private'] && incoming().kind in ['task','task_private'];

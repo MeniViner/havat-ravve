@@ -859,6 +859,30 @@ try{
  await v2no(setDoc(doc(vol,'projects/pt/steps','tsx'),step('tsx',{projectId:'pt'})),'audience: a volunteer cannot add a step');
  await v2no(deleteDoc(doc(vol,'projects/pt/steps','ts1')),'audience: a volunteer cannot delete a step');
  await v2ok(updateDoc(doc(mgr,'projects/pt/steps','ts3'),{assignee:A('mgr'),updatedAt:now}),'audience: a manager still edits steps of an open project');
+ // The client writes the step and its manager-visible activity together (and sometimes the parent).
+ const stepStamp = (stamp, stepId, action, by='vol', pid='pt') => ({
+   kind:'project', refId:pid, projectStepId:stepId, action, by:A(by), at:stamp, subjectUid:'', eventId:'',
+   text: action==='edited' ? 'עדכון לצעד בפרויקט' : 'צעד בפרויקט',
+ });
+ const stepBatch = (label, action, patch, projectPatch) => {
+   const stamp = new Date(Date.now()+Number(label)*1000).toISOString();
+   const b=writeBatch(vol);
+   b.update(doc(vol,'projects/pt/steps','ts1'),{...patch(stamp),updatedAt:stamp});
+   if(projectPatch) b.update(doc(vol,'projects','pt'),{...projectPatch(stamp),updatedAt:stamp});
+   b.set(doc(vol,'activity','project-step-'+label),stepStamp(stamp,'ts1',action));
+   return b.commit();
+ };
+ await v2ok(stepBatch('1','assigned',()=>({assignee:A('vol')}),()=>({members:arrayUnion(A('vol')),memberUids:arrayUnion('vol')})),'project audit: full take save');
+ await v2ok(stepBatch('2','released',()=>({assignee:null})),'project audit: full release save');
+ await v2ok(stepBatch('3','done',at=>({done:true,doneBy:A('vol'),doneAt:at}),at=>({status:'done',doneAt:at})),'project audit: full completion save');
+ await v2ok(stepBatch('4','undone',()=>({done:false,doneBy:null,doneAt:null}),()=>({status:'active',doneAt:null})),'project audit: full reopen save');
+ await v2ok(stepBatch('5','edited',at=>({updates:arrayUnion({by:A('vol'),at,text:'עדכון'})})),'project audit: full update save');
+ await v2ok(getDoc(doc(mgr,'activity','project-step-5')),'project audit: manager can read the audit entry');
+ await v2no(getDoc(doc(vol,'activity','project-step-5')),'project audit: audit visibility is unchanged');
+ await v2no(setDoc(doc(vol,'activity','project-only'),stepStamp(now,'ts1','done')),'project audit: a log may not be written without its step change');
+ await v2no(setDoc(doc(vol,'activity','private-project-only'),stepStamp(now,'ms1','done','vol','pm')),'project audit: a volunteer may not audit a managers-only project');
+ await v2no(setDoc(doc(guest,'activity','guest-project-only'),stepStamp(now,'ts1','done','guest')),'project audit: guest may not write project activity');
+
  // ---------------- users: system fields (system.md 1-13) and push (broadcast.md 24-28) ----------------
  const photo100k='data:image/jpeg;base64,'+'A'.repeat(100000);
  await v2ok(updateDoc(doc(vol,'users','vol'),{photo:photo100k,photoSource:'custom',updatedAt:now}),'system 1 own photo of 100k');
