@@ -17,7 +17,7 @@ if (!positive(nativeBuild) || !positive(revisionArg) || !signer || !baseline)
   throw Error('Expected <versionCode> <revision> <--prepare|key-path> <full-native-commit> [--max-build=N] [--reset] [--delegation=certificate.json]');
 assertAndroidOtaCompatible(nativeBuild, baseline);
 const revision = Number(revisionArg);
-const shared = Number(nativeBuild) >= 12;
+const shared = Number(nativeBuild) >= 13;
 let reset = false, maximum, delegationPath;
 for (const arg of options) {
   if (!shared) throw Error('Legacy channels require an exact native build.');

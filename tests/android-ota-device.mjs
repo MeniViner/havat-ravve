@@ -24,7 +24,7 @@ const waiting = async (fn, label, timeout = 18000) => {
   throw Error('Timed out: ' + label);
 };
 const prefs = () => {
-  const result = adb('shell', 'run-as', app, 'sh', '-c', "'cat shared_prefs/farm-ota-12.xml 2>/dev/null || true'");
+  const result = adb('shell', 'run-as', app, 'sh', '-c', "'cat shared_prefs/farm-ota-" + release.versionCode + ".xml 2>/dev/null || true'");
   return Object.fromEntries([...result.matchAll(/name="(seen|confirmed|trial|pending)" value="(\d+)"/g)].map(([,k,v]) => [k, Number(v)]));
 };
 const pack = (file, broken = false) => {
@@ -44,7 +44,7 @@ const scratch = mkdtempSync(join(tmpdir(), 'farm-ota-device-'));
 const healthy = pack(join(scratch, 'healthy.zip')), broken = pack(join(scratch, 'broken.zip'), true);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const envelope = (fields, key = signer) => { const payload = JSON.stringify(fields); return { payload, signature: sign('sha256', Buffer.from(payload), key).toString('base64') }; };
-const metadata = (revision, bytes, extra = {}) => ({ schema:2, app, channel, minNativeBuild:12, contract:release.contract,
+const metadata = (revision, bytes, extra = {}) => ({ schema:2, app, channel, minNativeBuild:release.versionCode, contract:release.contract,
   revision, action:'install', sha256:hash(bytes), size:bytes.length, ...extra });
 let manifest, asset = healthy, interrupt = false, gets = 0, fetches = 0, offset = 0;
 const server = http.createServer((req, res) => {
@@ -129,7 +129,7 @@ try {
   adb('install','-r',resolve('android/app/build/outputs/apk/debug/app-debug.apk')); launch();
   await probe();
   await waiting(()=>fetches>0,'initial native check');
-  console.log('PASS upgrade in place 9 → 12 retained origin, auth, localStorage and pending writes');
+  console.log('PASS upgrade in place 9 →', release.versionCode, 'retained origin, auth, localStorage and pending writes');
   const delegated=generateKeyPairSync('rsa',{modulusLength:2048});
   const delegateCert=envelope({purpose:'ota-signing-key',app,channel,publicKey:delegated.publicKey.export({type:'spki',format:'der'}).toString('base64'),fromRevision:1,toRevision:2});
   for (const m of [envelope(metadata(1,healthy),delegated.privateKey),envelope(metadata(1,healthy,{contract:'unexpected'})),envelope(metadata(1,healthy,{maxNativeBuild:11})),envelope(metadata(1,healthy,{size:20*1024*1024}))]) {

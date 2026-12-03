@@ -25,7 +25,7 @@ android {
         buildConfigField 'String', 'OTA_ROOT', '"' + publicAnchor + '"'
         buildConfigField 'String', 'OTA_RECOVERY', '"' + recoveryAnchor + '"'
         buildConfigField 'boolean', 'OTA_FIXTURE', 'false'
-        versionCode 12
+        versionCode 13
         versionName "1.0.10"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -81,11 +81,13 @@ def releaseInfoDir = layout.buildDirectory.dir('generated/farm-release-assets')
 def releaseInfo = tasks.register('writeFarmReleaseInfo') {
     inputs.property('source', sourceRevision)
     inputs.property('contract', otaContract)
+    inputs.property('code', android.defaultConfig.versionCode)
+    inputs.property('name', android.defaultConfig.versionName)
     outputs.dir(releaseInfoDir)
     doLast {
         def file = new File(releaseInfoDir.get().asFile, 'farm-android-release.json')
         file.parentFile.mkdirs()
-        file.text = groovy.json.JsonOutput.toJson([source: sourceRevision, contract: otaContract])
+        file.text = groovy.json.JsonOutput.toJson([source: sourceRevision, contract: otaContract, versionCode: android.defaultConfig.versionCode, versionName: android.defaultConfig.versionName])
     }
 }
 android.sourceSets.main.assets.srcDir(releaseInfoDir)
