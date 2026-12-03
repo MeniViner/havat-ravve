@@ -9,7 +9,7 @@ export type Scope =
   | 'projects:read' | 'projects:write' | 'projects:take'
   | 'people:read' | 'people:write' | 'people:block' | 'people:delete' | 'shopping:read' | 'shopping:write' | 'shopping:delete' | 'places:read' | 'places:write'
   | 'events:read' | 'events:write' | 'events:delete' | 'tickets:read' | 'tickets:write' | 'tabs:read' | 'tabs:write' | 'tabs:settle'
-  | 'vendors:read' | 'vendors:write' | 'visits:read' | 'visits:write' | 'donations:read' | 'donations:write' | 'donations:delete'
+  | 'vendors:read' | 'vendors:write' | 'vendors:take' | 'visits:read' | 'visits:write' | 'donations:read' | 'donations:write' | 'donations:delete'
   | 'notifications:read' | 'notifications:write' | 'calendar:read' | 'calendar:write' | 'activity:read'
   | 'settings:read' | 'settings:write' | 'overview:read' | 'system:read'
   | 'presence:write' | 'presence:remove' | 'presence:write:any' | 'broadcasts:read' | 'broadcasts:write' | 'broadcasts:urgent' | 'me:read' | 'me:write' | 'notify:team' | 'notify:all';
@@ -27,7 +27,7 @@ export type Caller = { credentialId: string; actor: ActorDef; scopes: ReadonlySe
 /** Mirrors firestore.rules: staff = isStaff(), manager/owner = isManager(). Owner-only cases are checked in the operation. */
 const STAFF: Scope[] = [
   'tasks:read', 'tasks:create', 'tasks:complete', 'tasks:edit', 'tasks:delete', 'templates:read', 'shopping:read', 'shopping:write', 'shopping:delete', 'places:read',
-  'events:read', 'tickets:read', 'tabs:read', 'tabs:write', 'vendors:read', 'activity:read', 'settings:read', 'overview:read',
+  'events:read', 'tickets:read', 'tabs:read', 'tabs:write', 'vendors:read', 'vendors:take', 'activity:read', 'settings:read', 'overview:read',
   // the farm calendar and their own presence (firestore.rules calendar: read isStaff, presence own), broadcasts sent to them, their own notifications
   'calendar:read', 'presence:write', 'presence:remove', 'broadcasts:read', 'me:read', 'me:write',
   // projects opened to volunteers (audience 'team'): take, release, finish and post updates on steps (firestore.rules projects/steps)

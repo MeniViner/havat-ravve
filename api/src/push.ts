@@ -81,13 +81,13 @@ export function pushQueueState(env: PushEnv, paused: boolean) {
 let published = '';
 
 async function publish(fs: Firestore, env: PushEnv, mode: Mode, now: string, st: Stats): Promise<string> {
-  const want = { mode, vapidPublicKey: mode === 'webpush' ? env.VAPID_PUBLIC_KEY || '' : '', fcmVapidKey: mode === 'fcm' ? env.FCM_VAPID_KEY || '' : '', androidFcm: androidEnabled(env, mode) };
+  const want = { mode, vapidPublicKey: mode === 'webpush' ? env.VAPID_PUBLIC_KEY || '' : '', fcmVapidKey: mode === 'fcm' ? env.FCM_VAPID_KEY || '' : '', androidFcm: androidEnabled(env, mode), androidRegistrationApi: true };
   const sig = JSON.stringify(want);
   if (published === sig) return 'same';
   st.calls++;
   const cur = await fs.get('settings', 'push');
   const d = cur?.data || {};
-  if (cur && d.mode === want.mode && (d.vapidPublicKey || '') === want.vapidPublicKey && (d.fcmVapidKey || '') === want.fcmVapidKey && d.androidFcm === want.androidFcm) { published = sig; return 'same'; }
+  if (cur && d.mode === want.mode && (d.vapidPublicKey || '') === want.vapidPublicKey && (d.fcmVapidKey || '') === want.fcmVapidKey && d.androidFcm === want.androidFcm && d.androidRegistrationApi === true) { published = sig; return 'same'; }
   st.calls++;
   await fs.commit([fs.set('settings', 'push', { ...want, updatedAt: now })]);
   published = sig;

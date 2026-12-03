@@ -21,7 +21,7 @@ export async function handleContact(req: Request, env: Env) {
   const origin = req.headers.get('origin') || '';
   const official = origin === 'https://localhost' || /^https:\/\/havat-ravve\.(web\.app|firebaseapp\.com)$/.test(origin);
   const local = !!env.FIRESTORE_EMULATOR_HOST && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
-  if (!official && !local) return new Response(null, { status: 403 });
+  if (origin && !official && !local) return new Response(null, { status: 403 });
   const headers = { 'access-control-allow-origin': origin, vary: 'Origin', 'access-control-allow-methods': 'POST',
     'access-control-allow-headers': 'content-type,authorization', 'cache-control': 'no-store' };
   const response = (status: number) => new Response(null, { status, headers });
@@ -31,7 +31,7 @@ export async function handleContact(req: Request, env: Env) {
   if (Number(req.headers.get('content-length')) > 8192) return response(413);
   try {
     // Use the already provisioned bindings. Requests cannot consume farm writes when a production limiter is missing.
-    if (!local && (!env.AUTH_LIMITER || !env.HIT_LIMITER)) return response(503);
+    if (!local && !(env.FIRESTORE_EMULATOR_HOST && !origin) && (!env.AUTH_LIMITER || !env.HIT_LIMITER)) return response(503);
     if (env.AUTH_LIMITER && !(await env.AUTH_LIMITER.limit({ key: 'contact:' + (req.headers.get('cf-connecting-ip') || 'local') })).success) return response(429);
     if (env.HIT_LIMITER && !(await env.HIT_LIMITER.limit({ key: 'contact:all' })).success) return response(429);
     const reader = req.body?.getReader();

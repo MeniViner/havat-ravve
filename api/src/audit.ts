@@ -96,6 +96,7 @@ export function auditDoc(env: Env, a: Audit, req: { requestId: string; method: s
   const name = op?.name || a.op || `${req.method} ${req.path}`;
   const ok = req.status < 400;
   const privateNotification = name === 'notifications.send';
+  const privateFields = privateNotification || name.startsWith('teamLinks.') || name === 'me.updateProfile' || name === 'contactInquiries.reply';
   const { notified, accepted, created, queued } = (a.result || {}) as Partial<Record<'notified' | 'accepted' | 'created' | 'queued', unknown>>;
   const items = a.result && typeof a.result === 'object' && Array.isArray((a.result as { items?: unknown }).items) ? (a.result as { items: unknown[] }).items.length : null;
   return {
@@ -104,10 +105,10 @@ export function auditDoc(env: Env, a: Audit, req: { requestId: string; method: s
     actor: { id: a.actor.id, role: a.actor.role, uid: a.actor.uid || '', name: a.actor.name || '' },
     kind, op: name, opHe: op?.he || '', verb: verbOf(name, kind),
     method: req.method, path: req.path, query: cap(req.query, 500),
-    body: kind === 'write' && !privateNotification ? cap(a.body || {}, 4000) : '',
+    body: kind === 'write' && !privateFields ? cap(a.body || {}, 4000) : '',
     // a read keeps only how many records it returned; a write keeps its answer (a delete's answer is what was deleted)
-    result: kind === 'write' && ok ? cap(privateNotification ? { notified, accepted, created, queued } : a.result, 4000) : '', count: items,
-    refs: kind === 'write' && ok && !privateNotification ? refsOf(a.result) : [],
+    result: kind === 'write' && ok ? cap(privateNotification ? { notified, accepted, created, queued } : privateFields ? {} : a.result, 4000) : '', count: items,
+    refs: kind === 'write' && ok && !privateFields ? refsOf(a.result) : [],
     status: req.status, ok, code: req.error?.code || '', message: req.error ? `${HE[req.error.code]}: ${privateNotification ? op?.he || 'שליחת התראה אישית' : req.error.message}`.slice(0, 300) : '',
     replayed: !!a.replayed, idempotencyKey: a.idempotencyKey || '', ms: req.ms,
   };

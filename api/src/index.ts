@@ -30,6 +30,8 @@ import { storedKeys } from './keys';
 import { pruneBackups, runBackup, trashFor } from './backup';
 import { handleHit } from './traffic';
 
+import { accountPath, accountRoute } from './accountRoutes';
+
 const MAX_BODY = 16 * 1024;
 
 const WRITES: Record<string, typeof createTask> = {
@@ -203,11 +205,29 @@ export default {
       try { eventId = decodeURIComponent(share[1]); } catch { return new Response(null, { status: 404 }); }
       return publicEventShare(req, env, eventId);
     }
+    if (accountPath(url.pathname)) {
+      const path = url.pathname, origin = req.headers.get('origin');
+      const headers = { vary: 'Origin', 'cache-control': 'no-store', 'access-control-allow-headers': 'authorization,content-type,idempotency-key', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+      if (origin && origin !== 'https://localhost' && !/^https:\/\/havat-ravve\.(web\.app|firebaseapp\.com)$/.test(origin) &&
+          !(env.FIRESTORE_EMULATOR_HOST && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))) return new Response(null, { status: 403 });
+      const cors = origin ? { ...headers, 'access-control-allow-origin': origin } : headers;
+      if (req.method === 'OPTIONS') return new Response(null, {status:204, headers:cors});
+      const read = path === '/v1/account/inquiries' || path === '/v1/account/replies';
+      if (req.method !== (read ? 'GET' : 'POST')) return new Response(null, { status:405, headers:cors });
+      let res: Response;
+      try {
+        if (env.AUTH_LIMITER && !(await env.AUTH_LIMITER.limit({key:'account-ip:' + (req.headers.get('cf-connecting-ip') || 'local')})).success) throw new ApiError('RATE_LIMITED', 'too many account requests');
+        const raw = read ? Object.fromEntries(url.searchParams) : await readBody(req);
+        res = ok(meta, await accountRoute(req, env, new Firestore(env), path, raw));
+      } catch (e) { res = fail(meta, toApiError(e)); }
+      for (const [k,v] of Object.entries(cors)) res.headers.set(k,v);
+      return res;
+    }
     if (url.pathname === '/v1/event-reminders' || url.pathname === '/v1/visit-notices' || url.pathname === '/v1/stall-sales') {
       const origin = req.headers.get('origin') || '';
       const local = !!env.FIRESTORE_EMULATOR_HOST && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
       const headers = { 'access-control-allow-origin': origin, 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'POST, OPTIONS', vary: 'Origin' };
-      if (!local && origin !== 'https://localhost' && !/^https:\/\/havat-ravve\.(web\.app|firebaseapp\.com)$/.test(origin)) return new Response(null, { status: 403 });
+      if (origin && !local && origin !== 'https://localhost' && !/^https:\/\/havat-ravve\.(web\.app|firebaseapp\.com)$/.test(origin)) return new Response(null, { status: 403 });
       if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
       if (req.method !== 'POST') return new Response(null, { status: 405, headers });
       let res: Response;

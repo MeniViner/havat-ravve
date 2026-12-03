@@ -87,6 +87,8 @@ const ALL_KINDS = [...TEAM_KINDS, 'task_private', 'visit', 'donation', 'user', '
 
 const managerReads = { restrict: (c: Caller) => isManager(c) ? [] : null, visible: (c: Caller) => isManager(c) };
 export const RESOURCES: ResourceDef[] = [
+  { name: 'contactInquiries', col: 'contact_people', path: '/v1/contact-inquiries', scope: 'notifications:read', he: 'פניות שהתקבלו בחווה', ...managerReads, order: { field: 'createdAt', dir: 'DESCENDING' } },
+  { name: 'contactReplies', col: 'contact_replies', path: '/v1/contact-replies', scope: 'notifications:read', he: 'תשובות לפניות בחווה', order: { field: 'createdAt', dir: 'DESCENDING' }, filters: { contactId: {field:'contactId', param:{type:'id'}} }, ...managerReads },
   { name: 'vendorApplications', col: 'vendor_applications', path: '/v1/vendor-applications', scope: 'vendors:read', he: 'בקשות רישום דוכנים', order: { field: 'createdAt', dir: 'DESCENDING' }, ...managerReads },
   { name: 'eventVendorApplications', col: 'vendor_applications', parent: { param: 'eventId', col: 'events' }, path: '/v1/events/{eventId}/vendor-applications', scope: 'vendors:read', he: 'בקשות השתתפות לדוכנים באירוע', order: { field: 'createdAt', dir: 'DESCENDING' }, ...managerReads },
   { name: 'workStations', col: 'work_stations', path: '/v1/work-stations', scope: 'events:read',

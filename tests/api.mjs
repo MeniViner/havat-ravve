@@ -167,11 +167,11 @@ try {
   section('health and catalog');
   {
     const h = await api('GET', '/v1/health', { label: 'health' });
-    check(h.status === 200 && h.json.ok && h.json.data.catalogVersion === '3.0.0', 'GET /v1/health → 200 with catalog version');
+    check(h.status === 200 && h.json.ok && h.json.data.catalogVersion === '3.1.0', 'GET /v1/health → 200 with catalog version');
     const c = await api('GET', '/v1/catalog', { label: 'catalog' });
     const ops = c.json?.data?.operations || [];
     const valid = ops.length >= 5 && ops.every((o) => typeof o.name === 'string' && ['read', 'write'].includes(o.kind) && ['GET', 'POST'].includes(o.method) && o.path.startsWith('/v1/') && /^[a-z]+:[a-z]+$/.test(o.requiredScope) && typeof o.he === 'string' && (o.kind === 'read' || o.idempotency === 'required'));
-    check(c.status === 200 && c.json.data.version === '3.0.0' && valid, 'GET /v1/catalog → valid versioned catalog', ops.map((o) => o.name));
+    check(c.status === 200 && c.json.data.version === '3.1.0' && valid, 'GET /v1/catalog → valid versioned catalog', ops.map((o) => o.name));
     check(['people.search', 'tasks.list', 'tasks.get', 'tasks.create', 'tasks.assign', 'tasks.complete', 'tasks.reopen', 'shopping.list', 'shopping.add', 'shopping.setBought'].every((n) => ops.some((o) => o.name === n)), 'catalog has all ten operations');
   }
 
@@ -824,7 +824,11 @@ try {
     check(oldUse.json.meta.keyVersion === 'previous' && (await api('GET', '/v1/tasks?limit=1', { key: KEYS.rotNew })).json.meta.keyVersion === 'current', 'the response itself says which key was used (meta.keyVersion), so the client can check');
 
     // rate limits and the failure log
-    const burst = await Promise.all(Array.from({ length: 260 }, () => api('GET', '/v1/settings', { key: KEYS.rate })));
+    // Exercise the per-minute quota without exhausting the local worker's socket backlog.
+    const burst = [];
+    for (let batch = 0; batch < 10; batch++) {
+      burst.push(...await Promise.all(Array.from({ length: 26 }, () => api('GET', '/v1/settings', { key: KEYS.rate }))));
+    }
     const limited = burst.filter((x) => x.status === 429);
     check(limited.length >= 1 && limited[0].json.error.code === 'RATE_LIMITED' && limited[0].headers.get('retry-after') === '60', `one key over 240 a minute → 429 RATE_LIMITED with Retry-After (${limited.length} of 260 refused)`);
     check((await api('GET', '/v1/settings', { key: KEYS.owner })).status === 200, 'other keys are not affected');
@@ -1376,7 +1380,7 @@ section('phone push (cron drain of push_jobs → mock Web Push and mock FCM)');
     const config = await getDoc('settings', 'push');
     const messages = fcmHits.filter((hit) => hit.message?.token === android.token);
     const message = messages[0]?.message;
-    check(config.mode === 'webpush' && config.androidFcm === true && config.vapidPublicKey === VAPID_PUB,
+    check(config.mode === 'webpush' && config.androidFcm === true && config.androidRegistrationApi === true && config.vapidPublicKey === VAPID_PUB,
       'native Android support keeps the existing Web Push mode and public key');
     check(jobDoc?.delivered === 2 && messages.length === 1 && hits.filter((hit) => hit.name === 'ok-mixed').length === 1,
       'one eligible account gets one submission per registered device across native Android and Web Push');

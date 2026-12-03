@@ -3,11 +3,11 @@ import type { Param } from './catalog';
 import { invalid } from './http';
 
 // document ids and uids; role invites use the email address as id. Never ".", ".." or "__x__" (reserved).
-const ID_RE = /^(?!\.\.?$)(?!__.*__$)[A-Za-z0-9_@.+-]{1,200}$/;
+export const ID_RE = /^(?!\.\.?$)(?!__.*__$)[A-Za-z0-9_@.+-]{1,200}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function realDate(s: string) {
+export function realDate(s: string) {
   if (!DATE_RE.test(s)) return false;
   const d = new Date(s + 'T00:00:00Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
@@ -18,7 +18,7 @@ function realDate(s: string) {
  * absent optionals as null). `fromQuery` means every value arrives as a string and is coerced.
  */
 export function validate(spec: Record<string, Param>, raw: Record<string, unknown>, fromQuery = false): Record<string, unknown> {
-  for (const k of Object.keys(raw)) if (!(k in spec)) throw invalid(k, `unknown field "${k}"`);
+  for (const k of Object.keys(raw)) if (!Object.hasOwn(spec, k)) throw invalid(k, `unknown field "${k}"`);
   const out: Record<string, unknown> = {};
   for (const [k, p] of Object.entries(spec)) {
     let v = raw[k];

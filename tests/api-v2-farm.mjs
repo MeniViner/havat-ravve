@@ -114,7 +114,7 @@ try {
     const mine = ['presence.save', 'presence.remove', 'calendar.create', 'calendar.update', 'calendar.delete', 'calendar.list', 'broadcasts.list', 'broadcasts.get', 'broadcastReads.list', 'broadcasts.send', 'broadcasts.resend', 'broadcasts.delete',
       'me.whoami', 'me.notifications.list', 'me.notifications.get', 'me.notifications.markRead', 'notifications.send', 'notifications.delete', 'people.delete', 'visits.delete', 'donations.paymentNotArrived', 'donations.undoApproval', 'donations.delete',
       'settings.update', 'settings.saveQuestion', 'settings.removeQuestion', 'settings.reorderQuestions', 'accountDeletions.list'];
-    check(c.version === '3.0.0' && c.generatedAt.startsWith('2026-11-22') && (await api('GET', '/v1/health')).json.data.catalogVersion === '3.0.0', 'catalog and health report 3.0.0');
+    check(c.version === '3.1.0' && c.generatedAt.startsWith('2026-12-03') && (await api('GET', '/v1/health')).json.data.catalogVersion === '3.1.0', 'catalog and health report 3.1.0');
     check(mine.every((n) => names.includes(n)), 'every new operation is listed', mine.filter((n) => !names.includes(n)));
     check(new Set(names).size === names.length, 'operation names are unique');
     check(/photo|file/i.test(c.conventions.files) && /notification/i.test(c.conventions.notifications) && /staff/.test(c.conventions.scopes) && /presence/.test(c.conventions.scopes), 'conventions: files, notifications and the staff scope text');
@@ -493,7 +493,7 @@ try {
 
     const ov = await api('GET', '/v1/console/overview', C(own));
     const o = ov.json?.data;
-    check(ov.status === 200 && o.server.catalogVersion === '3.0.0' && typeof o.last24h.requests === 'number' && o.last24h.requests > 0 && typeof o.queues.pushPending === 'number' && o.switches.email.on === false && typeof o.switches.push.mode === 'string', 'overview: server, last 24 hours, queues, switches', o);
+    check(ov.status === 200 && o.server.catalogVersion === '3.1.0' && typeof o.last24h.requests === 'number' && o.last24h.requests > 0 && typeof o.queues.pushPending === 'number' && o.switches.email.on === false && typeof o.switches.push.mode === 'string', 'overview: server, last 24 hours, queues, switches', o);
 
     const list0 = await api('GET', '/v1/console/keys', C(own));
     const k0 = list0.json?.data?.items || [];

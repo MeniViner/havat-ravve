@@ -163,7 +163,7 @@ try {
     const R = (who, path, label) => api('GET', path, { ...who, label });
     const good = (r, label) => check(r.status >= 200 && r.status < 300 && (r.j?.data?.verified ?? true) !== false, label, r.j?.error);
     const cat = await R(me, '/v1/catalog');
-    check(cat.j.data.version === '3.0.0' && cat.j.data.operations.length >= 180, `live catalog 3.0.0 with ${cat.j.data.operations.length} operations`);
+    check(cat.j.data.version === '3.1.0' && cat.j.data.operations.length >= 180, `live catalog 3.1.0 with ${cat.j.data.operations.length} operations`);
     const ov = await R(me, '/v1/overview', 'farm.overview');
     good(ov, 'farm.overview (manager) against production');
     check('payments' in (ov.j.data || {}) && 'notifications' in (ov.j.data || {}), 'manager overview has payments and notifications');

@@ -8,8 +8,9 @@ import './v2'; // the redesign's actions register themselves into WRITE_DEFS (af
 import { OVERVIEW_OPS } from './overview';
 import { WHOAMI_OPS } from './whoami';
 import { FAILURE_OPS } from './failures';
+import { accountCatalog } from './accountRoutes';
 
-export const CATALOG_VERSION = '3.0.0';
+export const CATALOG_VERSION = '3.1.0';
 
 export type Param =
   | { type: 'string'; required?: boolean; min?: number; max: number; default?: string; he?: string }
@@ -233,7 +234,7 @@ export const ALL_OPERATIONS: Operation[] = [...OVERVIEW_OPS, ...WHOAMI_OPS, ...O
 
 export const CATALOG = {
   version: CATALOG_VERSION,
-  generatedAt: '2026-11-22T00:00:00+02:00',
+  generatedAt: '2026-12-03T00:00:00+02:00',
   service: 'havat-ravve-api',
   conventions: {
     auth: 'Authorization: Bearer <api-key>. Each key is bound to its own actors; X-Actor-Id may only pick among them and never raises permissions. A real person acts with the name and role of their profile in the app, and only while that profile is an active team member.',
@@ -254,6 +255,12 @@ export const CATALOG = {
     VALIDATION_FAILED: 400, UNAUTHENTICATED: 401, FORBIDDEN: 403, NOT_FOUND: 404, IDEMPOTENCY_CONFLICT: 409,
     STALE_WRITE: 409, RATE_LIMITED: 429, QUOTA_EXCEEDED: 429, UPSTREAM_ERROR: 502, OUTCOME_UNKNOWN: 503, PRODUCTION_LOCKED: 503, INTERNAL: 500,
   },
+  accountEndpoints: [
+    ...accountCatalog,
+    { method: 'POST', path: '/v1/contact', auth: 'public submission; verified Google Firebase ID token for in-app replies', body: ['id (UUID)', 'method', 'reply', 'subject', 'message'] },
+    { method: 'POST', path: '/v1/stall-sales', auth: 'authorized Firebase user', body: 'event-day checkout cart' },
+    { method: 'POST', path: '/v1/files', auth: 'Firebase ID token', body: 'image or PDF bytes; returns a hosted link for record actions' },
+  ],
   operations: ALL_OPERATIONS,
 };
 

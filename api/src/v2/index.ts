@@ -9,4 +9,7 @@ import './projects'; // manager projects and their steps
 import './events'; // events: closing, products, files, staffing, guests and payments
 import './eventday'; // the gate, paying on site, the cash count
 import './vendors'; // stall owners: pool, invitations, access, event-day requests
+import './appParity';
+import './ownProfile';
+import './workStations';
 export {};
