@@ -434,6 +434,39 @@ try {
     check(removed.status === 200 && removed.json.data.verified && (await docOf('shopping/' + itemId)).photo === inline, 'shopping clear promotes remaining inline photo', removed.json);
   }
 
+  section('shopping gallery: preserve legacy inline photos within Firestore capacity');
+  {
+    const itemId = 'synthetic-legacy-gallery-capacity';
+    const path = 'shopping/' + itemId;
+    // Each string fits the legacy 400k limit; two fit the document, three exceed 1 MiB.
+    const primary = 'data:image/jpeg;base64,' + 'AAAA'.repeat(95_000);
+    const secondary = 'data:image/webp;base64,' + 'BBBB'.repeat(95_000);
+    await seed(path, {
+      title: 'Legacy photos', qty: '', note: '', link: '', category: 'super', urgent: false,
+      createdBy: ME.noa, createdAt: now, updatedAt: now, bought: false, boughtBy: null, boughtAt: null, expireAt: null,
+      photo: primary, photos: [secondary],
+    });
+    const links = Array.from({ length: 5 }, () => PHOTO());
+    const shopping = (op, photo) => w(NOA, 'shopping.' + op, { itemId, photo });
+    const added = await shopping('addPhoto', links[0]);
+    check(added.status === 200 && added.json?.data?.verified, 'append succeeds without duplicating the large inline primary', added.json?.error);
+    if (added.status === 200) {
+      const stored = await docOf(path);
+      check(stored.photo === primary && JSON.stringify(stored.photos) === JSON.stringify([secondary, links[0]]), 'append keeps the primary and stores only ordered secondaries');
+      for (const link of links.slice(1, 4)) ok(await shopping('addPhoto', link), 'append a unique link within capacity');
+      ok(await shopping('addPhoto', links[0]), 'duplicate at the cap remains idempotent');
+      check((await shopping('addPhoto', links[4])).status === 400, 'reject a seventh distinct photo');
+      const read = (await r(NOA, '/v1/shopping?limit=100')).json?.data?.items?.find((i) => i.id === itemId);
+      check(read?.hasPhoto && JSON.stringify(read.photoUrls) === JSON.stringify(links.slice(0, 4)), 'public read retains ordered links and hides inline values');
+      ok(await shopping('setMainPhoto', links[1]), 'select a stored link as primary');
+      const selected = await docOf(path);
+      check(selected.photo === links[1] && JSON.stringify(selected.photos) === JSON.stringify([primary, secondary, links[0], links[2], links[3]]), 'selection preserves other photos and their order');
+      ok(await shopping('setPhoto', ''), 'clear the selected primary');
+      const promoted = await docOf(path);
+      check(promoted.photo === primary && JSON.stringify(promoted.photos) === JSON.stringify([secondary, links[0], links[2], links[3]]), 'clear promotes the inline primary without duplicating it');
+    }
+  }
+
   section('tasks.addShopping / shopping.add');
   {
     const tid = await create(RONIT, { title: 'לבנות מדף' });
