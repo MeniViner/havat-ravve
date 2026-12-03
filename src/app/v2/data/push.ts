@@ -9,6 +9,9 @@
 // users/{uid}.push.enabled is the person's master switch, push.kinds what they want on the lock screen (C1 "מה לקבל").
 // The in-app notifications (C1) never depend on any of this.
 // Demo: nothing real happens (no permission prompt, no subscription); the choice is stored in the demo profile only.
+import { apiBase } from '../../upload';
+import { readyAuth } from '../../firebase';
+import { persistAndroidPushDevice } from '../../native-push-device';
 import { saveAccountChange } from '../../account-activity';
 import { useEffect, useState } from 'react';
 import { newId, transact, useDoc } from '../../db';
@@ -19,7 +22,7 @@ import { isNative, isNativeAndroid, isNativeIos } from '../../native';
 import { androidPushPermission, registerAndroidPush, unregisterAndroidPush } from '../../native-push';
 
 export type PushMode = 'off' | 'webpush' | 'fcm';
-export type PushConfig = { mode: PushMode; vapidPublicKey?: string; fcmVapidKey?: string; androidFcm?: boolean; updatedAt?: string };
+export type PushConfig = { mode: PushMode; vapidPublicKey?: string; fcmVapidKey?: string; androidFcm?: boolean; androidRegistrationApi?: boolean; updatedAt?: string };
 export type PushDevice =
   | { id: string; kind: 'webpush'; endpoint: string; keys: { p256dh: string; auth: string }; ua: string; createdAt: string }
   | { id: string; kind: 'fcm' | 'android-fcm'; token: string; ua: string; createdAt: string };
@@ -68,7 +71,7 @@ export function deviceId() {
 export const usePushConfig = (): PushConfig & { loading: boolean; error?: string } => {
   const r = useDoc<PushConfig & Record<string, unknown>>('settings/push');
   const c = r.item;
-  return { ...(c && (c.mode === 'webpush' || c.mode === 'fcm') ? { mode: c.mode, vapidPublicKey: c.vapidPublicKey, fcmVapidKey: c.fcmVapidKey, androidFcm: c.androidFcm === true } : { mode: 'off' as const }), loading: r.loading, error: r.error };
+  return { ...(c && (c.mode === 'webpush' || c.mode === 'fcm') ? { mode: c.mode, vapidPublicKey: c.vapidPublicKey, fcmVapidKey: c.fcmVapidKey, androidFcm: c.androidFcm === true, androidRegistrationApi: c.androidRegistrationApi === true } : { mode: 'off' as const }), loading: r.loading, error: r.error };
 };
 
 /** The phone's state for push, live. In demo it follows the demo profile only. */
@@ -179,9 +182,16 @@ const requireConnection = () => {
 };
 
 /** Change this device against the current profile so another phone's registration is kept. */
-async function saveDevice(profile: Profile, device: PushDevice | null, turnOn?: boolean, replaceToken?: string) {
+async function saveDevice(profile: Profile, device: PushDevice | null, turnOn?: boolean, replaceToken?: string, useRegistrationApi = false) {
   requireConnection();
   const id = deviceId();
+  const base = useRegistrationApi && isNativeAndroid ? apiBase() : null;
+  if (base && (!device || device.kind === 'android-fcm')) {
+    const user = (await readyAuth()).currentUser;
+    if (!user || user.uid !== profile.uid) throw new Error('כדי לעדכן התראות צריך להתחבר שוב.');
+    await persistAndroidPushDevice(base, await user.getIdToken(), id, device?.token, replaceToken);
+    return;
+  }
   const logId = newId('account_activity');
   await transact(async (tx) => {
     const person = await tx.get('users', profile.uid);
@@ -209,7 +219,7 @@ export async function enablePush(profile: Profile, config: PushConfig): Promise<
     if (result.permission !== 'granted') return result.permission === 'denied' ? 'denied' : 'ask';
     await saveDevice(profile, {
       id: deviceId(), kind: 'android-fcm', token: result.token, ua: 'Android · app', createdAt: nowIso(),
-    }, true);
+    }, true, undefined, config.androidRegistrationApi);
     return 'on';
   }
   if (isNativeIos) return 'native-ios';
@@ -255,9 +265,9 @@ export function entryPushOptedOut(uid: string) {
 }
 
 /** Turns push off on this device. Other registered devices keep receiving. */
-export async function disablePush(profile: Profile) {
+export async function disablePush(profile: Profile, config?: PushConfig) {
   if (getDemo().on) { await saveDevice(profile, null, false); return; }
-  await saveDevice(profile, null);
+  await saveDevice(profile, null, undefined, undefined, config?.androidRegistrationApi);
   try { localStorage.setItem('farm-push-off:' + profile.uid, '1'); } catch { /* storage unavailable */ }
   await dropSubscription();
 }
@@ -297,14 +307,14 @@ export function useAndroidPushRefresh(profile: Profile | null) {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       const result = await registerAndroidPush(false);
       if (!cancelled && result.permission === 'granted' && result.token !== mine.token) {
-        await saveDevice(profile, { ...mine, token: result.token }, undefined, mine.token);
+        await saveDevice(profile, { ...mine, token: result.token }, undefined, mine.token, config.item?.androidRegistrationApi);
       }
     };
     const refresh = () => { void check().catch(() => {}); };
     refresh();
     document.addEventListener('visibilitychange', refresh);
     return () => { cancelled = true; document.removeEventListener('visibilitychange', refresh); };
-  }, [profile?.uid, enabled, config.item?.androidFcm, mine && 'token' in mine ? mine.token : undefined]);
+  }, [profile?.uid, enabled, config.item?.androidFcm, config.item?.androidRegistrationApi, mine && 'token' in mine ? mine.token : undefined]);
 }
 
 /** C1 "מה לקבל": which kinds reach the lock screen. */

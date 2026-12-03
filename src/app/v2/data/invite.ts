@@ -4,6 +4,7 @@
 // this app. The phone and the name are labels for the pending list. Rules: firestore.rules match /team_links and the users
 // create/update branches that use a link (claimsTeamLink).
 import { useMemo } from 'react';
+import { publicOrigin } from '../../native';
 import { useList, write, transact, ConflictError } from '../../db';
 import { nowIso, nowMs } from '../../clock';
 import { activityOp } from '../../activity';
@@ -32,9 +33,8 @@ const newCode = () => {
   for (const b of rnd) s += abc[b % abc.length];
   return s;
 };
-const origin = () => (typeof location !== 'undefined' ? location.origin : 'https://havat-ravve.web.app');
 /** The link in the WhatsApp message: the sign-in page, which remembers the code across the Google redirect. */
-export const teamLinkUrl = (code: string) => `${origin()}/app/login?k=${code}`;
+export const teamLinkUrl = (code: string) => `${publicOrigin()}/app/login?k=${code}`;
 
 /** A link is good while it is active, unused and not expired. */
 export const linkOpen = (l: Pick<TeamLink, 'active' | 'usedBy' | 'expiresMs'> | null | undefined, now = nowMs()) =>

@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { Button, ListCard, Row, Sheet, StatRow, StatTile, Tag } from '../../kit';
 import { useExternal, useToast, waUrl, go } from '../../core';
-import { approveStall, useApplications, useStallApplications, type StallApplication, type Participation } from '../../data/vendorApplications';
+import { approveStall, vendorRegistrationUrl, useApplications, useStallApplications, type StallApplication, type Participation } from '../../data/vendorApplications';
 import { useRun } from '../events/shared';
-const regUrl = () => location.origin + '/app/vendor-registration';
 export function StallPoolApplications() {
   const list=useStallApplications(true),[open,setOpen]=useState<StallApplication|null>(null);
   const external=useExternal(),toast=useToast();
-  return <><div className="events-btnrow"><Button variant="outline" onClick={()=>external('https://wa.me/?text='+encodeURIComponent('הרשמת בעלי דוכנים לחוות רווה '+regUrl()))}>שיתוף קישור ההרשמה בוואטסאפ</Button>
-    <Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(regUrl());toast.show({text:'קישור ההרשמה הועתק',check:true});} catch {toast.show({text:regUrl()});}}}>העתקת קישור</Button></div>
+  return <><div className="events-btnrow"><Button variant="outline" onClick={()=>external('https://wa.me/?text='+encodeURIComponent('הרשמת בעלי דוכנים לחוות רווה '+vendorRegistrationUrl()))}>שיתוף קישור ההרשמה בוואטסאפ</Button>
+    <Button variant="outline" onClick={async()=>{try{await navigator.clipboard.writeText(vendorRegistrationUrl());toast.show({text:'קישור ההרשמה הועתק',check:true});} catch {toast.show({text:vendorRegistrationUrl()});}}}>העתקת קישור</Button></div>
     {list.items.length>0 && <ListCard title="דוכנים שנרשמו" count={list.items.length}>{list.items.map((v)=><Row key={v.id} title={v.name} meta={v.products.join(' · ')} onClick={()=>setOpen(v)}/>)}</ListCard>}
     <Sheet open={!!open} onClose={()=>setOpen(null)} title={open?.name || 'פרטי הדוכן'}>{open && <RequestDetails v={open}/>}</Sheet>
   </>;

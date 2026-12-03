@@ -42,7 +42,7 @@ export function DevicePushRow({ profile, readOnly = false }: { profile: Profile;
   async function turnOff() {
     if (busy || readOnly) return;
     setBusy(true);
-    try { await disablePush(profile); push.refresh(); toast.show({ text: 'ההתראות כובו במכשיר הזה' }); } catch (e) { toast.refused(`לא נשמר. ${(e as Error).message}`); } finally { setBusy(false); }
+    try { await disablePush(profile, push.config); push.refresh(); toast.show({ text: 'ההתראות כובו במכשיר הזה' }); } catch (e) { toast.refused(`לא נשמר. ${(e as Error).message}`); } finally { setBusy(false); }
   }
   const s = push.state;
   const action = s === 'on'

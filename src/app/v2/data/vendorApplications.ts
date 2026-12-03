@@ -1,3 +1,4 @@
+import { publicOrigin } from '../../native';
 import { eventMillis } from '../screens/events/logic';
 import { ConflictError, transact, useDoc, useList } from '../../db';
 import { contactPhoneOk, randomSecret } from '../../data';
@@ -50,3 +51,5 @@ export async function approveStall(eventId:string,uid:string) {
     tx.set('events/'+eventId+'/supplier_passes',token,{eventId,name:existing.name,people:existing.people,createdAt:at});
   });
 }
+
+export const vendorRegistrationUrl = () => publicOrigin() + '/app/vendor-registration';
