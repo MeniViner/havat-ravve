@@ -30,7 +30,7 @@ export type RunResult = { writes: Write[]; data: Record<string, unknown>; status
  * the record is read back before anything is retried; the commit itself is never sent twice.
  */
 export async function idempotent(
-  fs: Firestore, caller: Caller, op: string, key: string | null, input: Record<string, unknown>,
+  fs: Firestore, caller: { credentialId: string; actor: { id: string } }, op: string, key: string | null, input: Record<string, unknown>,
   run: (tx: string) => Promise<RunResult>,
   readBack: (data: Record<string, unknown>) => Promise<Record<string, unknown>>,
 ): Promise<WriteResult & { replayed: boolean }> {
@@ -153,10 +153,10 @@ export const readBackRefs = (fs: Firestore) => async (data: Record<string, unkno
   }
 };
 
-/** Equality query helper (outside any transaction). */
-export async function whereEq(fs: Firestore, col: string, filters: Record<string, unknown>, limit = 500): Promise<Doc[]> {
+/** Equality query with an optional transaction snapshot. */
+export async function whereEq(fs: Firestore, col: string, filters: Record<string, unknown>, limit = 500, transaction?: string): Promise<Doc[]> {
   const fl = Object.entries(filters).map(([f, v]) => ({ fieldFilter: { field: { fieldPath: f }, op: 'EQUAL', value: enc(v) } }));
-  return fs.query({ from: [{ collectionId: col }], ...(fl.length ? { where: fl.length === 1 ? fl[0] : { compositeFilter: { op: 'AND', filters: fl } } } : {}), limit });
+  return fs.query({ from: [{ collectionId: col }], ...(fl.length ? { where: fl.length === 1 ? fl[0] : { compositeFilter: { op: 'AND', filters: fl } } } : {}), limit }, '', transaction);
 }
 
 /** Ordinary place removal keeps references from past work, schedules and entrances valid. */

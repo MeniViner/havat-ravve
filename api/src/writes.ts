@@ -11,7 +11,7 @@ import type { Firestore, Write } from './firestore';
 import {
   type Person, type Ref, IF_UPDATED_AT, activity, forbidden, fresh, idempotent, isManager, isOwner, mustGet, notFound, nextUpdatedAt, nowIso, paidStamp, project, readBackRefs, taskKind, whereEq, placeIsReferenced,
 } from './core';
-import { autoId } from './util';
+import { autoId, ID_RE } from './util';
 import { notifyWrites } from './notify';
 import { member as teamMember, todayIL } from './core';
 import { readShoppingCategory, urgentDueAt } from './v2/shoppingCategories';
@@ -534,6 +534,28 @@ def('tickets.setOrderPayment', 'tickets:write', 'סימון תשלום על הז
     refs: list.map((x) => ({ col: 'tickets', id: x.id, expected: { paymentStatus: c.input.paymentStatus } })),
   };
 }, ['Marking it paid or paid_onsite also closes the order\'s open items in the managers\' inbox (notifications), as approving in the app does.']);
+def('tickets.approveOrders', 'tickets:write', 'אישור מרוכז של הזמנות הממתינות לתשלום באירוע', {
+  eventId: req(), orderIds: { type: 'stringList', required: true, maxItems: 20, maxLength: 200 },
+}, async (c) => {
+  if (!isManager(c.caller)) throw forbidden('manager access required');
+  const ids = [...new Set<string>(c.input.orderIds)];
+  if (!ids.length || ids.some(id => !ID_RE.test(id))) throw invalid('orderIds', 'provide valid order IDs');
+  const writes: Write[] = [];
+  let paid = 0;
+  for (const id of ids) {
+    const all = await whereEq(c.fs, 'tickets', { orderId: id }, 501, c.tx);
+    if (!all.length || all.some(t => t.data.eventId !== c.input.eventId)) throw notFound('order in event');
+    if (all.length > 500) throw invalid('orderIds', 'order exceeds the atomic approval limit');
+    const owing = all.filter(t => t.data.status === 'valid' && ['claimed','pending'].includes(String(t.data.paymentStatus)));
+    if (!owing.length) continue;
+    for (const t of owing) writes.push(c.fs.patch('tickets', t.id, { paymentStatus: 'paid', updatedAt: nextUpdatedAt(t.data.updatedAt) }, t.updateTime, paidStamp('paid')));
+    writes.push(activity(c.fs, c.me, 'ticket', id, 'paid', 'אישור תשלום הזמנה', { eventId: c.input.eventId, subjectUid: String(owing[0].data.ownerUid || '') }));
+    writes.push(...await closeNotifications(c, id));
+    paid += owing.length;
+    if (writes.length >= 500) throw invalid('orderIds', 'split these orders into smaller groups');
+  }
+  return { writes, refs: [], data: { approvedTickets: paid } };
+});
 // cancelOrder()
 def('tickets.cancelOrder', 'tickets:write', 'ביטול הזמנה שלמה', { orderId: req(), reason: str(300, 'סיבת הביטול (תירשם בהיסטוריה)') }, async (c) => {
   const list = await orderTickets(c, c.input.orderId);
@@ -659,9 +681,9 @@ def('tabs.setStatus', 'tabs:settle', 'סגירת חשבון בדוכן: שולם
 
 /** handleNotificationsFor(): closes every open notification that points at this record. */
 async function closeNotifications(c: Ctx, refId: string): Promise<Write[]> {
-  const open = await whereEq(c.fs, 'notifications', { refId, handled: false });
+  const open = await whereEq(c.fs, 'notifications', { refId, handled: false }, 500, c.tx);
   const now = nowIso();
-  return open.map((n) => c.fs.patch('notifications', n.id, { handled: true, handledBy: c.me, handledAt: now }));
+  return open.map((n) => c.fs.patch('notifications', n.id, { handled: true, handledBy: c.me, handledAt: now }, n.updateTime));
 }
 // decideVisit() (src/app/data.ts): the status, the calendar entry and the inbox items in one commit
 def('visits.setStatus', 'visits:write', 'אישור, דחייה או ביטול של בקשת ביקור', { ifUpdatedAt: IF_UPDATED_AT as Param,

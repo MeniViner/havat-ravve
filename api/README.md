@@ -14,6 +14,12 @@ Live: `https://havat-ravve-api.meniviner.workers.dev` (Workers Free).
 assistant ──GET /v1/catalog──▶ Worker ──Firestore REST──▶ Firestore (emulator or a separate test project)
 ```
 
+## Authenticated app features
+
+Version 3.1 exposes two lists at `GET /v1/catalog`. `operations` contains scoped API-key actions and reads. `accountEndpoints` describes Firebase user sessions, public contact submissions, file uploads and event-day checkout. Session endpoints derive the account from its verified Google Firebase ID token. Send a UUID in `Idempotency-Key` when writing an account profile, claiming a team link, updating a push installation or submitting a vendor request.
+
+The app reads `androidRegistrationApi` from `settings/push`. The new Worker advertises it after deploying its account endpoint. Existing Android installations can keep their Firestore registrations. To withdraw that endpoint, first ship a Worker configuration publishing the flag as false while keeping registration available for existing sessions.
+
 ## Catalog 3.0 (2026-11-22, live)
 
 The redesigned app's actions: 183 operations (68 reads, 115 writes), in `src/v2/` (one module per area, registered into

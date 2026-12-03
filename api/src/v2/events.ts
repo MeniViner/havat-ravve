@@ -1,6 +1,6 @@
 import { catalogSelectionId, copiedEventItemId, hasCatalogPair, hasCatalogReference, isCurrentCatalogSelection } from '../../../shared/farm-catalogs';
 import { activeCatalogProduct, stallMarkerWrites } from '../farmCatalog';
-import { assignmentKey, defaultStations, emptyRegistry, stationCollection, stationRegistryId, stationWritable, type StationRegistry, type StationPerson } from '../../../shared/work-stations';
+import { assignmentKey, cleanStationLocation, defaultStations, emptyRegistry, stationCollection, stationRegistryId, stationWritable, type StationRegistry, type StationPerson } from '../../../shared/work-stations';
 // Events management in the redesigned app (M3-M7, N9-N12, V3-V5): src/app/v2/data/events.ts, closeEvent/reopenEvent in
 // src/app/v2/data/eventday.ts and the shared writes in src/app/data.ts. Each operation writes what the app's function writes
 // (fields, activity, notifications), in one transaction with the idempotency record. events.create/update/saveProduct and the
@@ -220,8 +220,29 @@ async function station(c: Ctx, eventId: string, sid: string, name: string | null
     if (next.length > Math.max(30, people.length)) throw invalid('uid', 'a station holds at most 30 people');
     return c.fs.set(col, sid, { station: title, people: next, needed: Number(cur?.data.needed ?? needed ?? 1), ...(cur?.data.location ? { location: cur.data.location } : {}) });
   };
-  return { col, title, people, write };
+  return { col, title, people, write, current: cur };
 }
+def('events.setStationLocation', 'events:write', 'מיקום עמדת אירוע במפה או בטקסט', {
+  eventId: req(), station: req(), stationName: str(60), placeId: opt(), text: str(120), clear: bool(),
+}, async (c) => {
+  managerOnly(c, 'edit event staffing');
+  const ev = await eventFor(c, c.input.eventId);
+  if ([c.input.placeId, c.input.text, c.input.clear].filter(Boolean).length !== 1)
+    throw invalid('location', 'choose exactly one of placeId, text or clear');
+  const st = await station(c, ev.id, c.input.station, c.input.stationName, null, false);
+  let location = cleanStationLocation({ text: c.input.text || '' });
+  if (c.input.placeId) {
+    const place = await mustGet(c.fs, 'places', c.input.placeId, c.tx, 'place');
+    location = cleanStationLocation({ placeId: place.id, placeName: String(place.data.name || ''), lat: place.data.lat as number, lng: place.data.lng as number });
+    if (!location || place.data.archived) throw invalid('placeId', 'choose an active mapped place');
+  }
+  const row = { ...st.current?.data, station: st.title, people: st.people, needed: st.current?.data.needed ?? 1 };
+  const plain: Data = { ...row };
+  delete plain.location;
+  return { writes: [c.fs.set(st.col, c.input.station, location ? { ...plain, location } : plain),
+    activity(c.fs, c.me, 'event', ev.id, 'edited', 'עדכון מיקום עמדת אירוע', { eventId: ev.id })], refs: [{ col: st.col, id: c.input.station }] };
+});
+
 // assignToStation()
 def('events.assignStation', 'events:write', 'שיבוץ איש צוות לעמדה באירוע (שער, דוכן, חניה או עמדה אחרת)', {
   eventId: req(), station: req('מזהה העמדה: gate שער, stall דוכן, parking חניה, או מזהה של עמדה אחרת מתוך eventStaffing.list'),
