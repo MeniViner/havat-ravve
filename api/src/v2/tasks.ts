@@ -167,7 +167,8 @@ for (const mode of ['setPhoto', 'addPhoto', 'setMainPhoto'] as const) {
     } else if (!current.includes(photo)) {
       throw invalid('photo', 'that photo is not one of the item photos (see photoUrls)');
     }
-    const patch = { photo: main, photos };
+    // Mirroring a legacy inline primary in photos can exceed Firestore's document limit.
+    const patch = { photo: main, photos: photos.filter((p) => p !== main) };
     return {
       writes: [c.fs.patch('shopping', item.id, { ...patch, updatedAt: nextUpdatedAt(item.data.updatedAt) }, item.updateTime),
         activity(c.fs, c.me, 'shopping', item.id, mode === 'setMainPhoto' ? 'mainPhoto' : 'photo', short(titleOf(item)))],
