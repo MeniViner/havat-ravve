@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-const nativePaths = ['android', 'capacitor.config.json', 'src/app/android-ota-key.ts'];
+const nativePaths = ['android', 'capacitor.config.json', 'src/app/android-ota-key.ts', 'scripts/android-ota-contract.mjs'];
 const nativePlugin = /^(?:@capacitor(?:-[^/]+)?\/|@capgo\/|capacitor-|cordova-)/;
 const nativeEntries = (entries = {}, lock = false) =>
   Object.entries(entries).filter(([name]) => nativePlugin.test(lock ? name.split('node_modules/').at(-1) : name))

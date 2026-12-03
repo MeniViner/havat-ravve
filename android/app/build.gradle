@@ -1,5 +1,17 @@
 apply plugin: 'com.android.application'
 
+// Release verification uses only the public trust anchor. A loopback fixture
+// and its disposable public key can be selected only in a debug variant.
+def farmRoot = rootProject.projectDir.parentFile
+def otaContract = providers.exec {
+    workingDir farmRoot
+    commandLine 'node', 'scripts/android-ota-contract.mjs'
+}.standardOutput.asText.get().trim()
+def publicAnchor = (new File(farmRoot, 'src/app/android-ota-key.ts').text =~ /androidOtaPublicKey = "([^"]+)"/)[0][1]
+def recoveryAnchor = (new File(farmRoot, 'src/app/android-ota-key.ts').text =~ /androidOtaRecoveryPublicKey = "([^"]+)"/)[0][1]
+def fixtureKey = new File(farmRoot, '.build/ota-fixture.spki')
+def fixtureEnabled = project.findProperty("farmOtaFixture") == "true"
+
 android {
     namespace = "com.menis10tec.havatravve"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -9,8 +21,12 @@ android {
         applicationId "com.menis10tec.havatravve"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "1.0.9"
+        buildConfigField 'String', 'OTA_CONTRACT', '"' + otaContract + '"'
+        buildConfigField 'String', 'OTA_ROOT', '"' + publicAnchor + '"'
+        buildConfigField 'String', 'OTA_RECOVERY', '"' + recoveryAnchor + '"'
+        buildConfigField 'boolean', 'OTA_FIXTURE', 'false'
+        versionCode 12
+        versionName "1.0.10"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -23,6 +39,11 @@ android {
     }
     buildTypes {
         debug {
+            if (fixtureEnabled) {
+                buildConfigField 'String', 'OTA_ROOT', '"' + fixtureKey.text.trim() + '"'
+                buildConfigField 'String', 'OTA_RECOVERY', '"' + new File(farmRoot, '.build/ota-fixture-recovery.spki').text.trim() + '"'
+                buildConfigField 'boolean', 'OTA_FIXTURE', 'true'
+            }
             buildConfigField "boolean", "SURVEY_TEST_BACKEND", (project.findProperty("surveyTestBackend") == "true").toString()
         }
         release {
@@ -50,6 +71,25 @@ dependencies {
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
+
+// Store the source used for this AAB outside the replaceable web directory.
+def sourceRevision = providers.exec {
+    workingDir farmRoot
+    commandLine 'git', 'rev-parse', 'HEAD'
+}.standardOutput.asText.get().trim()
+def releaseInfoDir = layout.buildDirectory.dir('generated/farm-release-assets')
+def releaseInfo = tasks.register('writeFarmReleaseInfo') {
+    inputs.property('source', sourceRevision)
+    inputs.property('contract', otaContract)
+    outputs.dir(releaseInfoDir)
+    doLast {
+        def file = new File(releaseInfoDir.get().asFile, 'farm-android-release.json')
+        file.parentFile.mkdirs()
+        file.text = groovy.json.JsonOutput.toJson([source: sourceRevision, contract: otaContract])
+    }
+}
+android.sourceSets.main.assets.srcDir(releaseInfoDir)
+tasks.named('preBuild').configure { dependsOn(releaseInfo) }
 
 apply from: 'capacitor.build.gradle'
 

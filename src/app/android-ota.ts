@@ -1,10 +1,11 @@
-import { CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import type { CapacitorUpdaterPlugin } from '@capgo/capacitor-updater';
 import { isNativeAndroid } from './native';
 import { androidOtaPublicKey } from './android-ota-key';
 import { androidOtaAsset, androidOtaRelease, verifyAndroidOtaManifest } from './android-ota-manifest';
 
+const farmUpdates = registerPlugin<{ ready(): Promise<void> }>('FarmUpdates');
 const updater = registerPlugin<CapacitorUpdaterPlugin>('CapacitorUpdater');
 const VERSION_PREFIX = 'web-';
 let started = false;
@@ -12,6 +13,11 @@ let started = false;
 export function startAndroidOta() {
   if (!isNativeAndroid || started) return;
   started = true;
+  if (Capacitor.isPluginAvailable('FarmUpdates')) {
+    void farmUpdates.ready().catch(() => {});
+    return;
+  }
+  // Builds through 11 keep their original release channel and native updater.
   // Readiness is independent of network availability and is called only after React commits.
   void updater.notifyAppReady().then(() => checkForUpdate()).catch(() => {});
 }

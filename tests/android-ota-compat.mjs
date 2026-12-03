@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { androidOtaContract } from '../scripts/android-ota-contract.mjs';
 import { assertAndroidOtaCompatible } from '../scripts/android-ota-compat.mjs';
 
 const cwd = mkdtempSync(join(tmpdir(), 'havat-ota-'));
@@ -29,6 +30,11 @@ try {
   const baseline = git('rev-parse', 'HEAD').trim();
   const check = (build = '9', sha = baseline) => assertAndroidOtaCompatible(build, sha, cwd);
   check();
+  const contract = androidOtaContract(cwd, baseline);
+  assert.equal(androidOtaContract(cwd), contract);
+  write('android/app/build.gradle', 'versionCode 12\n');
+  assert.equal(androidOtaContract(cwd), contract, 'version-only rebuilds share the native contract');
+  write('android/app/build.gradle', gradle);
   assert.throws(() => check('9', 'main'), /full commit SHA/);
   assert.throws(() => check('8'), /versionCode/);
 
@@ -37,6 +43,7 @@ try {
   check();
 
   write('package-lock.json', lock('8.54.3', '19.2.7'));
+  assert.notEqual(androidOtaContract(cwd), contract);
   assert.throws(check, /plugin dependency set changed/);
   write('package-lock.json', lock('8.54.2', '19.2.7'));
   write('package.json', JSON.stringify({ dependencies: { '@capacitor-community/example': '1.0.0' } }));

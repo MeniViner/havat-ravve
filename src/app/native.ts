@@ -12,6 +12,12 @@ export const isNativeIos = isNative && Capacitor.getPlatform() === 'ios';
 /** The address people can open: the app's own page origin is capacitor://localhost, which means nothing outside the phone. */
 export const publicOrigin = () => (isNative || typeof location === 'undefined' ? config.origin : location.origin);
 
+const farmShare = registerPlugin<{ share(data: ShareData): Promise<void> }>('FarmShare');
+export async function shareText(data: ShareData) {
+  if (isNativeAndroid && Capacitor.isPluginAvailable('FarmShare')) return farmShare.share(data);
+  return navigator.share(data);
+}
+
 export function openSitePage(path: string) {
   window.open(publicOrigin() + path, '_blank', 'noopener');
 }

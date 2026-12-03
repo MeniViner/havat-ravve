@@ -52,17 +52,17 @@ export async function testOwner() {
   assert.ok(seeded.ok, await seeded.text());
   return user;
 }
-export async function webview() {
+export async function webview(deviceAdb = adb) {
   let port, page;
   for (let i = 0; i < 28 && !page; i++) {
     try {
-      const pid = adb('shell', 'pidof', app);
-      port = adb('forward', 'tcp:0', 'localabstract:webview_devtools_remote_' + pid);
+      const pid = deviceAdb('shell', 'pidof', app);
+      port = deviceAdb('forward', 'tcp:0', 'localabstract:webview_devtools_remote_' + pid);
       const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
       page = list.find((p) => p.webSocketDebuggerUrl && p.url?.startsWith('https://localhost'));
     } catch {}
     if (!page) {
-      if (port) adb('forward', '--remove', 'tcp:' + port);
+      if (port) deviceAdb('forward', '--remove', 'tcp:' + port);
       await delay(500);
     }
   }
@@ -96,7 +96,7 @@ export async function webview() {
     evaluate,
     close: () => {
       socket.close();
-      adb('forward', '--remove', 'tcp:' + port);
+      deviceAdb('forward', '--remove', 'tcp:' + port);
     },
   };
 }

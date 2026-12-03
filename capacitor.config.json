@@ -3,6 +3,9 @@
   "appName": "חוות רווה",
   "webDir": ".build/native",
   "backgroundColor": "#f7f5ed",
+  "android": {
+    "includePlugins": ["@capacitor/app", "@capacitor-firebase/authentication", "@capacitor/push-notifications"]
+  },
   "ios": {
     "scheme": "App",
     "contentInset": "never",

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { eventSharePath, eventShareTitle } from '../../../../../shared/event-share';
 import { useDemo } from '../../../demo/store';
-import { publicOrigin } from '../../../native';
+import { publicOrigin, shareText } from '../../../native';
 import { emulatorMode } from '../../../firebase';
 import type { FarmEvent } from '../../../types';
 import { apiBase, FILES_API } from '../../../upload';
@@ -39,15 +39,8 @@ export function EventShareActions({ event, compact = false }: { event: ShareEven
   }
 
   async function share() {
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, text: title, url });
-        return;
-      } catch (error) {
-        if ((error as Error).name === 'AbortError') return;
-      }
-    }
-    await copy();
+    try { await shareText({ title, text: title, url }); }
+    catch (error) { if ((error as Error).name !== 'AbortError') await copy(); }
   }
 
   return <>

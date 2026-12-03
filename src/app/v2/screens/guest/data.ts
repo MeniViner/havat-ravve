@@ -1,3 +1,4 @@
+import { shareText } from '../../../native';
 import { eventMillis } from '../events/logic';
 // The guest side (U1-U14): what the screens read and how they word it. Data through data.ts / db.ts only, so every screen
 // runs the same on demo data and on Firestore. A team member reaches the same screens from the team app (tickets as a guest,
@@ -180,5 +181,5 @@ export function downloadIcs(e: FarmEvent) {
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Havat Ravve//HE', 'BEGIN:VEVENT', `UID:${e.id}@havat-ravve.web.app`, `DTSTAMP:${stamp(nowIso())}`, `DTSTART:${stamp(e.start)}`, `DTEND:${stamp(e.end || e.start)}`, `SUMMARY:${e.title}`, `LOCATION:${e.location || 'חוות רווה'}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = `${e.title}.ics`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-export const share = (data: ShareData) => { navigator.share?.(data).catch(() => {}); };
+export const share = (data: ShareData) => { shareText(data).catch(() => {}); };
 export const mapsSearch = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
