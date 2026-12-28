@@ -23,10 +23,21 @@ export { config };
 const nativeShell = () => location.origin === 'https://localhost' || location.protocol === 'capacitor:';
 
 let appAuth: Auth | undefined;
+/**
+ * Both stores stay in the hierarchy on both platforms, and the one this app has always used comes first:
+ * IndexedDB in the native shell, localStorage on the web. A single store would be a one-way door. Sessions
+ * written by an older build, or a WebView where IndexedDB is unavailable, are still found: Firebase searches
+ * the whole hierarchy for an existing user before it picks one, and falls through to the next entry when a
+ * store cannot be opened. With one entry, an unavailable store silently means "in memory" and every launch
+ * starts signed out. Tests: tests/auth-persistence.mjs.
+ */
+export const persistenceHierarchy = () =>
+  nativeShell() ? [indexedDBLocalPersistence, browserLocalPersistence] : [browserLocalPersistence, indexedDBLocalPersistence];
+
 export function getAppAuth() {
   if (!appAuth) {
     appAuth = initializeAuth(app, {
-      persistence: nativeShell() ? indexedDBLocalPersistence : browserLocalPersistence,
+      persistence: persistenceHierarchy(),
       popupRedirectResolver: browserPopupRedirectResolver,
     });
     if (useEmulator) connectAuthEmulator(appAuth, 'http://localhost:9099', { disableWarnings: true });
