@@ -51,6 +51,7 @@ const stub = {
     b.onLoad({ filter: /^app$/, namespace: 'stub' }, () => ({ contents: `
       export const db = {}, config = {}, emulatorMode = true, ownerEmail = 'owner@example.test';
       export const readyAuth = async () => ({});
+      export const getAppAuth = () => ({});
       export const nowIso = () => new Date().toISOString();
       export const todayKey = () => '', hoursAgoIso = () => '', isAccountUser = () => false, appleSignInAvailable = false; export const signInApple = async () => {};
     ` }));
