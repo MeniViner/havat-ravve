@@ -14,13 +14,26 @@ import { birthYearRequired, isBirthYear } from './birthYear';
 import { linkOpen, LINK_GONE, type TeamLink } from './v2/data/invite';
 
 // ---------- auth ----------
-type AuthState = { loading: boolean; user: User | null; bootstrapOwner: boolean };
-let authState: AuthState = { loading: true, user: null, bootstrapOwner: false };
+type AuthState = { loading: boolean; user: User | null; bootstrapOwner: boolean; failed: boolean };
+let authState: AuthState = { loading: true, user: null, bootstrapOwner: false, failed: false };
 let authStarted = false;
 const authListeners = new Set<() => void>();
+const publishAuth = () => authListeners.forEach((listener) => listener());
+/** A boot that never answers (WebView storage, a token refresh with no reception) must not become a splash that never ends. */
+const AUTH_WAIT_MS = 8000;
+let authTimer: ReturnType<typeof setTimeout> | undefined;
+function settleAuth(user: User | null, bootstrapOwner = false, failed = false) {
+  if (authTimer) { clearTimeout(authTimer); authTimer = undefined; }
+  authState = { loading: false, user, bootstrapOwner, failed };
+  checkDemoSession(user?.uid);
+  publishAuth();
+}
 function startAuth() {
   if (authStarted) return;
   authStarted = true;
+  // The ceiling is armed before anything is awaited: getIdTokenResult() below is a network call for an expired token,
+  // and readyAuth() can stay pending too. Either one used to leave the splash up for good.
+  authTimer = setTimeout(() => { if (authState.loading) settleAuth(null, false, true); }, AUTH_WAIT_MS);
   void readyAuth().then((auth) => onAuthStateChanged(auth, async (user) => {
     const account = isAccountUser(user) ? user : null;
     let bootstrapOwner = false;
@@ -29,27 +42,25 @@ function startAuth() {
       bootstrapOwner = token?.claims.email_verified === true && token.signInProvider === 'google.com';
     }
     if (auth.currentUser !== user) return;
-    authState = { loading: false, user: account, bootstrapOwner };
-    checkDemoSession(authState.user?.uid);
-    authListeners.forEach((listener) => listener());
-  }));
+    settleAuth(account, bootstrapOwner);
+  }, () => settleAuth(null, false, true))).catch(() => settleAuth(null, false, true));
 }
 const useFirebaseAuth = () => useSyncExternalStore((l) => { authListeners.add(l); return () => authListeners.delete(l); }, () => authState);
 
 /** The current session: the signed-in account or the active demo persona. */
-export function useAuth(): { loading: boolean; user: Session | null; real: boolean } {
+export function useAuth(): { loading: boolean; user: Session | null; real: boolean; failed: boolean } {
   const fb = useFirebaseAuth();
   const demo = useDemo();
   // Firebase prepares its redirect helper on some browsers. Keep it out of a fresh demo session.
   useEffect(() => { if (!demo.on) startAuth(); }, [demo.on]);
   return useMemo(() => {
     if (demo.on) {
-      if (demo.persona === 'new') return { loading: false, user: NEW_DEMO_SESSION, real: false };
+      if (demo.persona === 'new') return { loading: false, user: NEW_DEMO_SESSION, real: false, failed: false };
       const uid = PERSONA_UID[demo.persona];
       const p = uid ? (demoDoc('users/' + uid) as Profile | null) : null;
-      return { loading: false, user: p ? { uid: p.uid, email: p.email, displayName: p.displayName } : null, real: false };
+      return { loading: false, user: p ? { uid: p.uid, email: p.email, displayName: p.displayName } : null, real: false, failed: false };
     }
-    return { loading: fb.loading, user: fb.user ? { uid: fb.user.uid, email: fb.user.email || '', displayName: fb.user.displayName || '', bootstrapOwner: fb.bootstrapOwner } : null, real: true };
+    return { loading: fb.loading, user: fb.user ? { uid: fb.user.uid, email: fb.user.email || '', displayName: fb.user.displayName || '', bootstrapOwner: fb.bootstrapOwner } : null, real: true, failed: fb.failed };
   }, [fb, demo.on, demo.persona]);
 }
 

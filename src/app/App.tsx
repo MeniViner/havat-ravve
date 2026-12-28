@@ -92,14 +92,33 @@ function RegistrationClosedPage() {
   );
 }
 
-function Splash() {
+/** A read that never answers must not become a splash that never ends. */
+function useStuck(active: boolean, ms: number) {
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    if (!active) { setStuck(false); return; }
+    const t = setTimeout(() => setStuck(true), ms);
+    return () => clearTimeout(t);
+  }, [active, ms]);
+  return stuck;
+}
+
+function Splash({ failed, reason, onRetry }: { failed?: boolean; reason?: 'auth' | 'profile'; onRetry?: () => void }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
-  return <div className="splash" role="status" aria-live="polite"><img src="/assets/rava-logo.png" alt="" /><div className="title">חוות רווה</div><div>{slow ? 'זה לוקח יותר מהרגיל. בודקים חיבור…' : 'רגע…'}</div></div>;
+  if (failed) return (
+    <div className="splash" role="alert">
+      <img src="/assets/rava-logo.png" alt="" />
+      <div className="title">חוות רווה</div>
+      <div className="splash-text">{reason === 'profile' ? 'לא הצלחנו לטעון את הנתונים. ייתכן שאין קליטה כרגע.' : 'לא הצלחנו להתחבר לחשבון. ייתכן שאין קליטה כרגע.'}</div>
+      <button type="button" className="btn ghost" onClick={onRetry}>לנסות שוב</button>
+    </div>
+  );
+  return <div className="splash" role="status" aria-live="polite"><img src="/assets/rava-logo.png" alt="" /><div className="title">חוות רווה</div><div>{slow ? 'עדיין מתחבר…' : 'רגע…'}</div></div>;
 }
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, failed: authFailed } = useAuth();
   const { profile, loading: profileLoading, missing, error: profileError } = useProfile(user);
   useAndroidPushRefresh(user ? profile : null);
   const { settings, loading: settingsLoading, error: settingsError } = useSettings();
@@ -129,7 +148,12 @@ export default function App() {
   }, [loading, profileLoading, user?.uid, profile?.displayName, profile?.role, owner, demo.on, demo.persona]);
   // the owners' console counts app usage (usage.ts): opens and screens only, never in the demo
   useUsage(route, !loading && !(user && profileLoading), user ? (owner ? 'owner' : profile?.role || 'guest') : null, demo.on);
-  if (loading || (user && profileLoading)) return <Splash />;
+  const profileStuck = useStuck(!!user && profileLoading, 8000);
+  if (loading) return <Splash />;
+  // Auth or the profile read can hang on a phone (WebView storage, a token refresh with no reception). A stuck boot
+  // becomes a message with a retry button instead of a splash that never ends.
+  if ((authFailed && !user && !demo.on) || profileStuck) return <Splash failed reason={profileStuck ? 'profile' : 'auth'} onRetry={() => location.reload()} />;
+  if (user && profileLoading) return <Splash />;
   if (sw.maintenance && !owner && !demo.on && route !== '/terms' && route !== '/privacy') return <MaintenancePage text={sw.maintenanceText} />;
   if (user && !profile && profileError) return <div className="splash" role="alert"><div className="title">לא הצלחנו לטעון את החשבון</div><div>{profileError}. הנתונים שלך לא נפגעו.</div><button type="button" className="btn ghost" onClick={() => location.reload()}>לנסות שוב</button></div>;
   const teamLink = isTeamLink(invite);
