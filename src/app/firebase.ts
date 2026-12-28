@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, browserLocalPersistence, setPersistence, signInWithPopup, signInWithRedirect, signOut, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
+import { initializeAuth, GoogleAuthProvider, browserLocalPersistence, indexedDBLocalPersistence, browserPopupRedirectResolver, signInWithPopup, signInWithRedirect, signOut, connectAuthEmulator, type Auth, type User } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator } from 'firebase/firestore';
 import config from '../../site.config.json';
 import { nowIso, todayKey, dateKeyOf, hoursAgoIso } from './clock';
@@ -16,19 +16,27 @@ if (useEmulator) {
 }
 export { config };
 
+// The native shell runs the bundle from https://localhost (see survey/native.ts). There, an Auth instance that is
+// created first and given its persistence afterwards (getAuth + setPersistence) can stay pending forever: the promise
+// never settles, onAuthStateChanged is never attached, and the app waits on the splash for good. Choosing the
+// persistence when the instance is created is what Firebase documents for WebView builds, and it behaves the same on the web.
+const nativeShell = () => location.origin === 'https://localhost' || location.protocol === 'capacitor:';
+
 let appAuth: Auth | undefined;
-function getAppAuth() {
+export function getAppAuth() {
   if (!appAuth) {
-    appAuth = getAuth(app);
+    appAuth = initializeAuth(app, {
+      persistence: nativeShell() ? indexedDBLocalPersistence : browserLocalPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
     if (useEmulator) connectAuthEmulator(appAuth, 'http://localhost:9099', { disableWarnings: true });
   }
   return appAuth;
 }
 
+/** The instance is ready as soon as it exists; kept async so every existing caller is unchanged. */
 export async function readyAuth() {
-  const auth = getAppAuth();
-  await setPersistence(auth, browserLocalPersistence).catch(() => {});
-  return auth;
+  return getAppAuth();
 }
 
 /** Browsers inside other apps (a link opened from WhatsApp, Instagram, Facebook). Google refuses to sign in there, so the screen says so instead of offering a button that cannot work. */
