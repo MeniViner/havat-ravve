@@ -25,8 +25,8 @@ android {
         buildConfigField 'String', 'OTA_ROOT', '"' + publicAnchor + '"'
         buildConfigField 'String', 'OTA_RECOVERY', '"' + recoveryAnchor + '"'
         buildConfigField 'boolean', 'OTA_FIXTURE', 'false'
-        versionCode 13
-        versionName "1.0.10"
+        versionCode 14
+        versionName "1.0.11"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
