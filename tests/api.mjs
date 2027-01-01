@@ -680,8 +680,8 @@ try {
     const ci = await w(MGR, 'calendar.create', { title: 'וטרינר', date: '2026-12-02', time: '09:00' });
     ok(ci, 'calendar.create'); const itemId = ci.json.data.itemId;
     ok(await w(MGR, 'calendar.update', { itemId, time: '09:30' }), 'calendar.update');
-    const cl = await r(MGR, '/v1/calendar?dateFrom=2026-12-01&dateTo=2026-12-10');
-    check(cl.json.data.items.map((x) => x.date).join() === '2026-12-02,2026-12-10', 'calendar.list date range, inclusive, in order', cl.json.data.items.map((x) => x.date));
+    const cl = await r(MGR, `/v1/calendar?dateFrom=2026-12-01&dateTo=${eventDay}`);
+    check(cl.json.data.items.map((x) => x.date).join() === `2026-12-02,${eventDay}`, 'calendar.list date range, inclusive, in order', cl.json.data.items.map((x) => x.date));
     const sharedCalendarKinds = ['presence', 'meeting', 'planning'];
     for (const kind of sharedCalendarKinds) {
       const id = `syn-calendar-${kind}`;
