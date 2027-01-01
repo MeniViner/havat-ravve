@@ -182,7 +182,7 @@ try {
     const u2 = await docOf('calendar/' + itemId);
     check(u2.time === '' && u2.from === '' && u2.to === '' && u2.reminder === '' && u2.remindAt === '' && u2.kind === 'planning' && u2.audience === 'all', 'all day, reminder off, kind changed', u2);
     ok(await w(MGR, 'calendar.update', { itemId, audience: 'managers' }), 'back to managers only');
-    const sl = await r(STAFF, `/v1/calendar?dateFrom=${todayIL}&dateTo=2026-12-31`);
+    const sl = await r(STAFF, `/v1/calendar?dateFrom=${todayIL}&dateTo=2099-12-31`);
     check(sl.status === 200 && sl.json.data.items.some((x) => x.id === presA) && !sl.json.data.items.some((x) => x.id === itemId), 'staff read the calendar, without items for managers only', sl.json);
     check((await r(STAFF, '/v1/calendar/' + itemId)).status === 404 && (await r(STAFF, '/v1/calendar/' + presA)).status === 200, 'calendar.get: a managers-only item is 404 for staff');
     const ml = await r(MGR, '/v1/calendar?audience=managers');
