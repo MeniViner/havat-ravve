@@ -225,7 +225,7 @@ try {
     check(ev.some((x) => x.text === 'ערב חנוכה: רונית לוי שובץ/ה לשער · 19:00–22:00' && x.action === 'edited' && x.kind === 'event'), 'activity with subjectUid, as the app writes it', ev.map((x) => x.text));
     const notes = await listCol('users/syn-staff/notifications');
     const n = notes.find((x) => x.refId === eventId);
-    check(n && n.kind === 'event' && n.title === 'ערב חנוכה: שער' && n.sub === 'חמישי 10.12 · 19:00–22:00' && n.link === `/farm/events/${eventId}`, 'the person gets the notification', n);
+    check(n && n.kind === 'event' && n.title === 'ערב חנוכה: שער' && n.sub === 'שישי 10.12 · 19:00–22:00' && n.link === `/farm/events/${eventId}`, 'the person gets the notification', n);
     check((await listCol('push_jobs')).some((j) => j.refId === eventId && j.to.includes('syn-staff') && j.kind === 'event'), 'and a push job');
     check((await w(MGR, 'events.assignStation', { eventId, station: 'gate', uid: 'syn-staff' })).status === 400, 'already on the station → 400');
     check((await w(MGR, 'events.assignStation', { eventId, station: 'kitchen', uid: 'syn-staff2' })).status === 400, 'a new station needs its name');
@@ -447,7 +447,7 @@ try {
     const inv = await docOf('vendor_invites/' + owner.code);
     check(inv.active === true && inv.role === 'owner' && inv.vendorId === vid && inv.usedBy === null && inv.createdBy.uid === 'syn-mgr', 'vendor_invites/<code>', inv);
     const info = await docOf(`events/${eventId}/vendor_info/main`);
-    check(info.setupFrom === '18:00' && info.vehiclesUntil === '19:15' && info.teardownFrom === '02:00' && info.answerBy === '2026-12-07' && info.contact.uid === 'syn-mgr' && info.contact.phone === '0521234567' && info.managerUids.includes('syn-mgr') && info.managerUids.includes('synthetic-owner'), 'vendor_info/main with the app\'s defaults', info);
+    check(info.setupFrom === '18:00' && info.vehiclesUntil === '19:15' && info.teardownFrom === '02:00' && info.answerBy === '2027-12-07' && info.contact.uid === 'syn-mgr' && info.contact.phone === '0521234567' && info.managerUids.includes('syn-mgr') && info.managerUids.includes('synthetic-owner'), 'vendor_info/main with the app\'s defaults', info);
     check((await acts(eventId)).some((a) => a.action === 'invited' && a.text === 'גבינות הגליל הוזמן לדוכן'), 'activity "invited"');
     const again = await w(MGR, 'events.inviteVendor', { eventId, vendorId: vid });
     check(again.json.data.alreadyInvited === true && again.json.data.text.includes(`/app/vendor/invite/${eventId}?k=${owner.code}`) && again.json.data.text.startsWith('שלום מיכל,'), 'inviting again: the WhatsApp text with the link', again.json.data);
