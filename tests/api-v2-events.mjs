@@ -121,39 +121,39 @@ try {
   section('events: ISO times, later-day end, questions, image');
   let eventId;
   {
-    check((await w(STAFF, 'events.create', { title: 'x', start: '2026-12-10T10:00', end: '2026-12-10T11:00' })).status === 403, 'staff cannot create an event');
-    check((await w(MGR, 'events.create', { title: 'x', start: '2026-12-10T10:00', end: '2026-12-10T11:00', image: 'data:image/jpeg;base64,AAAA' })).status === 400, 'an inline (data:) image is refused');
-    check((await w(MGR, 'events.create', { title: 'x', start: '2026-12-10T10:00', end: '2026-12-10T11:00', image: 'https://example.com/a.jpg' })).status === 400, 'an outside image link is refused');
+    check((await w(STAFF, 'events.create', { title: 'x', start: '2027-12-10T10:00', end: '2027-12-10T11:00' })).status === 403, 'staff cannot create an event');
+    check((await w(MGR, 'events.create', { title: 'x', start: '2027-12-10T10:00', end: '2027-12-10T11:00', image: 'data:image/jpeg;base64,AAAA' })).status === 400, 'an inline (data:) image is refused');
+    check((await w(MGR, 'events.create', { title: 'x', start: '2027-12-10T10:00', end: '2027-12-10T11:00', image: 'https://example.com/a.jpg' })).status === 400, 'an outside image link is refused');
     const img = STORED('event', 'syn-mgr');
     const key = randomUUID();
-    const body = { title: 'ערב חנוכה', start: '2026-12-10T20:00', end: '2026-12-11T01:30', price: 30, published: true, maxPerOrder: 6, questions: ['מאיפה שמעתם?', 'אלרגיות'], questionsRequired: [1], image: img };
+    const body = { title: 'ערב חנוכה', start: '2027-12-10T20:00', end: '2027-12-11T01:30', price: 30, published: true, maxPerOrder: 6, questions: ['מאיפה שמעתם?', 'אלרגיות'], questionsRequired: [1], image: img };
     const c1 = await w(MGR, 'events.create', body, key);
     check(c1.status === 201 && c1.json.data.verified, 'events.create → 201, verified', c1.json);
     eventId = c1.json.data.eventId;
     const e = await docOf('events/' + eventId);
-    check(e.start === '2026-12-10T18:00:00.000Z' && e.end === '2026-12-10T23:30:00.000Z', 'start/end stored as ISO UTC with Z (Israel 20:00 → 18:00Z); an end after midnight is fine', [e.start, e.end]);
+    check(e.start === '2027-12-10T18:00:00.000Z' && e.end === '2027-12-10T23:30:00.000Z', 'start/end stored as ISO UTC with Z (Israel 20:00 → 18:00Z); an end after midnight is fine', [e.start, e.end]);
     check(e.entry === true && e.stall === true && e.open === true && e.image === img && Array.isArray(e.files) && e.files.length === 0 && e.publishedAt === e.createdAt, 'entry, stall and open default to true; the stored image link is kept; files []', e);
     check(e.questions.length === 2 && e.questions[0].label === 'מאיפה שמעתם?' && e.questions[0].required === false && e.questions[1].required === true && /^q[0-9a-z]+$/.test(e.questions[0].id), 'questions as the form stores them ({id, label, required})', e.questions);
     const again = await w(MGR, 'events.create', body, key);
     check(again.json.data.replayed === true && again.json.data.eventId === eventId && (await where('events', 'title', 'ערב חנוכה')).length === 1, 'idempotent replay: same answer, one event');
     const cal = await docOf('calendar/event_' + eventId);
-    check(cal?.date === '2026-12-10' && cal?.time === '20:00–01:30', 'calendar entry in farm time', cal);
+    check(cal?.date === '2027-12-10' && cal?.time === '20:00–01:30', 'calendar entry in farm time', cal);
     const qid = e.questions[1].id;
     ok(await w(MGR, 'events.update', { eventId, questions: ['אלרגיות', 'רכב?'], questionsRequired: [0] }), 'events.update questions');
     const e2 = await docOf('events/' + eventId);
     check(e2.questions[0].id === qid && e2.questions[0].required === true && e2.questions[1].label === 'רכב?' && e2.questions[1].id !== qid, 'a question that stays keeps its id', e2.questions);
-    check((await w(MGR, 'events.update', { eventId, end: '2026-12-10T19:00' })).status === 400, 'an end before the start → 400');
+    check((await w(MGR, 'events.update', { eventId, end: '2027-12-10T19:00' })).status === 400, 'an end before the start → 400');
     // an event written in farm time by the first API: the next edit stores ISO
     await seed('events/syn-old', { title: 'אירוע ישן', description: '', image: '', location: '', start: '2026-12-20T10:00', end: '2026-12-20T12:00', price: 0, maxPerOrder: 4, capacity: 0, open: true, published: true, questions: [], createdBy: MGR_ACTOR, createdAt: now, updatedAt: now });
     ok(await w(MGR, 'events.update', { eventId: 'syn-old', description: 'נערך' }), 'events.update on a farm-time event');
     const old = await docOf('events/syn-old');
     check(old.start === '2026-12-20T08:00:00.000Z' && old.end === '2026-12-20T10:00:00.000Z', 'its times are now ISO UTC', [old.start, old.end]);
-    const list = await r(STAFF, '/v1/events?startFrom=2026-12-10&startTo=2026-12-10');
-    check(list.status === 200 && list.json.data.items.length === 1 && list.json.data.items[0].id === eventId && list.json.data.items[0].startLocal === '2026-12-10T20:00' && list.json.data.items[0].endLocal === '2026-12-11T01:30', 'events.list by Israeli date over ISO starts, with startLocal/endLocal', list.json.data?.items);
-    check((await r(STAFF, '/v1/events?startTo=2026-12-09')).json.data.items.every((x) => x.id !== eventId), 'startTo the day before leaves it out');
-    const ov = await r(MGR, '/v1/overview?date=2026-12-10');
+    const list = await r(STAFF, '/v1/events?startFrom=2027-12-10&startTo=2027-12-10');
+    check(list.status === 200 && list.json.data.items.length === 1 && list.json.data.items[0].id === eventId && list.json.data.items[0].startLocal === '2027-12-10T20:00' && list.json.data.items[0].endLocal === '2027-12-11T01:30', 'events.list by Israeli date over ISO starts, with startLocal/endLocal', list.json.data?.items);
+    check((await r(STAFF, '/v1/events?startTo=2027-12-09')).json.data.items.every((x) => x.id !== eventId), 'startTo the day before leaves it out');
+    const ov = await r(MGR, '/v1/overview?date=2027-12-10');
     const up = ov.json.data.upcomingEvents.find((x) => x.id === eventId);
-    check(up && up.startLocal === '2026-12-10T20:00' && up.closed === null, 'farm.overview: the event of that day, with local times', ov.json.data.upcomingEvents);
+    check(up && up.startLocal === '2027-12-10T20:00' && up.closed === null, 'farm.overview: the event of that day, with local times', ov.json.data.upcomingEvents);
   }
 
   section('stall products: patch keeps the unit, reorder, copy');
@@ -225,7 +225,7 @@ try {
     check(ev.some((x) => x.text === 'ערב חנוכה: רונית לוי שובץ/ה לשער · 19:00–22:00' && x.action === 'edited' && x.kind === 'event'), 'activity with subjectUid, as the app writes it', ev.map((x) => x.text));
     const notes = await listCol('users/syn-staff/notifications');
     const n = notes.find((x) => x.refId === eventId);
-    check(n && n.kind === 'event' && n.title === 'ערב חנוכה: שער' && n.sub === 'חמישי 10.12 · 19:00–22:00' && n.link === `/farm/events/${eventId}`, 'the person gets the notification', n);
+    check(n && n.kind === 'event' && n.title === 'ערב חנוכה: שער' && n.sub === 'שישי 10.12 · 19:00–22:00' && n.link === `/farm/events/${eventId}`, 'the person gets the notification', n);
     check((await listCol('push_jobs')).some((j) => j.refId === eventId && j.to.includes('syn-staff') && j.kind === 'event'), 'and a push job');
     check((await w(MGR, 'events.assignStation', { eventId, station: 'gate', uid: 'syn-staff' })).status === 400, 'already on the station → 400');
     check((await w(MGR, 'events.assignStation', { eventId, station: 'kitchen', uid: 'syn-staff2' })).status === 400, 'a new station needs its name');
@@ -447,7 +447,7 @@ try {
     const inv = await docOf('vendor_invites/' + owner.code);
     check(inv.active === true && inv.role === 'owner' && inv.vendorId === vid && inv.usedBy === null && inv.createdBy.uid === 'syn-mgr', 'vendor_invites/<code>', inv);
     const info = await docOf(`events/${eventId}/vendor_info/main`);
-    check(info.setupFrom === '18:00' && info.vehiclesUntil === '19:15' && info.teardownFrom === '02:00' && info.answerBy === '2026-12-07' && info.contact.uid === 'syn-mgr' && info.contact.phone === '0521234567' && info.managerUids.includes('syn-mgr') && info.managerUids.includes('synthetic-owner'), 'vendor_info/main with the app\'s defaults', info);
+    check(info.setupFrom === '18:00' && info.vehiclesUntil === '19:15' && info.teardownFrom === '02:00' && info.answerBy === '2027-12-07' && info.contact.uid === 'syn-mgr' && info.contact.phone === '0521234567' && info.managerUids.includes('syn-mgr') && info.managerUids.includes('synthetic-owner'), 'vendor_info/main with the app\'s defaults', info);
     check((await acts(eventId)).some((a) => a.action === 'invited' && a.text === 'גבינות הגליל הוזמן לדוכן'), 'activity "invited"');
     const again = await w(MGR, 'events.inviteVendor', { eventId, vendorId: vid });
     check(again.json.data.alreadyInvited === true && again.json.data.text.includes(`/app/vendor/invite/${eventId}?k=${owner.code}`) && again.json.data.text.startsWith('שלום מיכל,'), 'inviting again: the WhatsApp text with the link', again.json.data);

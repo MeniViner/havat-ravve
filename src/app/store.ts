@@ -3,7 +3,7 @@ import { galleryPhotos, taskPhotoBudget } from '../../shared/photo-gallery';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { doc, runTransaction } from 'firebase/firestore';
-import { db, readyAuth, ownerEmail, nowIso, todayKey, hoursAgoIso, isGoogleUser, type Session } from './firebase';
+import { db, getAppAuth, ownerEmail, nowIso, todayKey, hoursAgoIso, isGoogleUser, type Session } from './firebase';
 import { useList, useDoc, write, newId, pull, ConflictError } from './db';
 import { checkDemoSession, useDemo, getDemo, PERSONA_UID, NEW_DEMO_SESSION, demoDoc, demoOnly } from './demo/store';
 import { logActivity, taskKind, reclassifyTaskActivity, sweepAgain } from './activity';
@@ -14,35 +14,47 @@ import { birthYearRequired, isBirthYear } from './birthYear';
 import { linkOpen, LINK_GONE, type TeamLink } from './v2/data/invite';
 
 // ---------- auth ----------
-type AuthState = { loading: boolean; user: User | null };
-let authState: AuthState = { loading: true, user: null };
+type AuthState = { loading: boolean; user: User | null; failed: boolean };
+let authState: AuthState = { loading: true, user: null, failed: false };
 let authStarted = false;
 const authListeners = new Set<() => void>();
+const publishAuth = () => authListeners.forEach((listener) => listener());
+/** Auth can fail to answer at all (a WebView whose storage or auth frame never settles). The app must not wait forever. */
+const AUTH_WAIT_MS = 8000;
+let authTimer: ReturnType<typeof setTimeout> | undefined;
+function settleAuth(user: User | null, failed = false) {
+  if (authTimer) { clearTimeout(authTimer); authTimer = undefined; }
+  authState = { loading: false, user, failed };
+  checkDemoSession(user?.uid);
+  publishAuth();
+}
 function startAuth() {
   if (authStarted) return;
   authStarted = true;
-  void readyAuth().then((auth) => onAuthStateChanged(auth, (user) => {
-    authState = { loading: false, user: isGoogleUser(user) ? user : null };
-    checkDemoSession(authState.user?.uid);
-    authListeners.forEach((listener) => listener());
-  }));
+  authTimer = setTimeout(() => { if (authState.loading) settleAuth(null, true); }, AUTH_WAIT_MS);
+  try {
+    // Nothing is awaited before the listener is attached: a slow persistence layer can no longer keep it from attaching.
+    onAuthStateChanged(getAppAuth(), (user) => settleAuth(isGoogleUser(user) ? user : null), () => settleAuth(null, true));
+  } catch {
+    settleAuth(null, true);
+  }
 }
 const useFirebaseAuth = () => useSyncExternalStore((l) => { authListeners.add(l); return () => authListeners.delete(l); }, () => authState);
 
 /** The current session: the signed-in Google account, or the active demo persona. */
-export function useAuth(): { loading: boolean; user: Session | null; real: boolean } {
+export function useAuth(): { loading: boolean; user: Session | null; real: boolean; failed: boolean } {
   const fb = useFirebaseAuth();
   const demo = useDemo();
   // Firebase prepares its redirect helper on some browsers. Keep it out of a fresh demo session.
   useEffect(() => { if (!demo.on) startAuth(); }, [demo.on]);
   return useMemo(() => {
     if (demo.on) {
-      if (demo.persona === 'new') return { loading: false, user: NEW_DEMO_SESSION, real: false };
+      if (demo.persona === 'new') return { loading: false, user: NEW_DEMO_SESSION, real: false, failed: false };
       const uid = PERSONA_UID[demo.persona];
       const p = uid ? (demoDoc('users/' + uid) as Profile | null) : null;
-      return { loading: false, user: p ? { uid: p.uid, email: p.email, displayName: p.displayName } : null, real: false };
+      return { loading: false, user: p ? { uid: p.uid, email: p.email, displayName: p.displayName } : null, real: false, failed: false };
     }
-    return { loading: fb.loading, user: fb.user ? { uid: fb.user.uid, email: fb.user.email || '', displayName: fb.user.displayName || '' } : null, real: true };
+    return { loading: fb.loading, user: fb.user ? { uid: fb.user.uid, email: fb.user.email || '', displayName: fb.user.displayName || '' } : null, real: true, failed: fb.failed };
   }, [fb, demo.on, demo.persona]);
 }
 
